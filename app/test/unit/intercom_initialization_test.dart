@@ -67,8 +67,9 @@ void main() {
     await pumpEventQueue();
     expect(calls, isNot(contains('owner:stale')));
     expect(calls, contains('owner:current'));
-    expect(calls, contains('displayMessenger'));
-    expect(calls, contains('sendTokenToIntercom'));
+    expect(calls, isNot(contains('displayMessenger')), reason: 'the queued gesture belongs to the old owner revision');
+    expect(calls, isNot(contains('sendTokenToIntercom')),
+        reason: 'the queued push token must not cross identity changes');
     expect(calls, isNot(contains('updateUser')), reason: 'attributes follow the owner login');
 
     // A late native login cannot be cancelled, so the newest identity follows
@@ -80,6 +81,11 @@ void main() {
     await pumpEventQueue();
     expect(calls.where((value) => value.startsWith('owner:')), ['owner:current', 'owner:newest']);
     expect(calls.where((value) => value == 'updateUser'), hasLength(1));
+    // Positive control: current-owner consumers still use the initialized SDK.
+    await manager.displayMessenger();
+    await manager.sendTokenToIntercom('current-fixture-push-token');
+    expect(calls, contains('displayMessenger'));
+    expect(calls, contains('sendTokenToIntercom'));
     await manager.initIntercom();
     expect(initializes, 2, reason: 'successful initialization is reused');
   });

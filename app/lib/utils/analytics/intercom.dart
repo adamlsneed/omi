@@ -30,9 +30,17 @@ class IntercomManager {
     return initialization;
   }
 
-  Future<void> _run(Future<void> Function() action) async {
-    if (!_isIntercomEnabled) return;
+  Future<void> _run(Future<void> Function() action) {
+    final revision = _userConfigurationRevision;
+    // All SDK work shares the identity queue: a late user update must not finish
+    // after a newer login, and queued work must not cross an owner revision.
+    return _enqueueUserAction(() => _runCurrent(revision, action));
+  }
+
+  Future<void> _runCurrent(int revision, Future<void> Function() action) async {
+    if (!_isIntercomEnabled || revision != _userConfigurationRevision) return;
     await initIntercom();
+    if (revision != _userConfigurationRevision) return;
     await action();
   }
 
@@ -43,14 +51,21 @@ class IntercomManager {
   Future<void> _userConfiguration = Future<void>.value();
   int _userConfigurationRevision = 0;
 
+  Future<void> _enqueueUserAction(Future<void> Function() action) {
+    final operation = _userConfiguration.then((_) => action());
+    // A failed optional operation must not poison subsequent logout/identity
+    // cleanup. Return its original result to callers that observe the failure.
+    _userConfiguration = operation.catchError((Object error) {});
+    return operation;
+  }
+
   void configureUser({required String? uid, required bool Function() isCurrent, bool login = true}) {
     final revision = ++_userConfigurationRevision;
     // Native login cannot be cancelled. Serialize it so a late old login cannot
     // finish after the new owner's login and replace that support identity.
-    _userConfiguration = _userConfiguration.then(
-      (_) => _configureUser(uid, () => revision == _userConfigurationRevision && isCurrent(), login),
-    );
-    unawaited(_userConfiguration);
+    unawaited(_enqueueUserAction(
+      () => _configureUser(uid, () => revision == _userConfigurationRevision && isCurrent(), login),
+    ));
   }
 
   Future<void> _configureUser(String? uid, bool Function() isCurrent, bool login) async {
@@ -60,7 +75,11 @@ class IntercomManager {
       if (!isCurrent()) return;
       if (login && uid != null) {
         await _intercom.loginIdentifiedUser(userId: uid);
-      } else if (login) {
+      } else if (uid == null) {
+        // login:false on iOS means no anonymous login, not "keep the old user".
+        // This also cleans up a previously issued login after it settles.
+        await _intercom.logout();
+        if (!isCurrent() || !login) return;
         await _intercom.loginUnidentifiedUser();
       }
       // No additional await between this owner check and the SDK side effect.
@@ -107,11 +126,16 @@ class IntercomManager {
   }
 
   Future loginIdentifiedUser(String uid) async {
-    return _run(() => _intercom.loginIdentifiedUser(userId: uid));
+    final revision = ++_userConfigurationRevision;
+    return _enqueueUserAction(() => _runCurrent(revision, () => _intercom.loginIdentifiedUser(userId: uid)));
   }
 
   Future loginUnidentifiedUser() async {
-    return _run(() => _intercom.loginUnidentifiedUser());
+    final revision = ++_userConfigurationRevision;
+    return _enqueueUserAction(() => _runCurrent(revision, () async {
+          await _intercom.logout();
+          if (revision == _userConfigurationRevision) await _intercom.loginUnidentifiedUser();
+        }));
   }
 
   Future displayEarnMoneyArticle() async {

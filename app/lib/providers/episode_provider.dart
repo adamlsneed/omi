@@ -57,6 +57,7 @@ class EpisodeProvider extends ChangeNotifier with WidgetsBindingObserver {
     // Only presentation reads pause. Capture, sockets and recording recovery
     // have separate owners and continue unchanged while the app is hidden.
     _ensureOwner();
+    _recoverDeferredPrevious();
     if (_watchers > 0) {
       unawaited(refreshLive());
       _reschedule();
@@ -355,6 +356,7 @@ class EpisodeProvider extends ChangeNotifier with WidgetsBindingObserver {
     _pendingSince = null;
     _live = null;
     _previous = null;
+    _deferredPreviousRecovery = null;
     _recoveryAttemptedAt = null;
     _lastLiveRead = null;
     _waitingSince = _clock();
@@ -450,6 +452,19 @@ class EpisodeProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   final Set<String> _recovering = {};
 
+  // Only the latest previous episode is presented. Keep at most one closure
+  // skipped by a late background response, rather than dropping it or polling.
+  ({String owner, String conversationId})? _deferredPreviousRecovery;
+
+  void _recoverDeferredPrevious() {
+    final deferred = _deferredPreviousRecovery;
+    if (!_foreground || _disposed || deferred == null) return;
+    _deferredPreviousRecovery = null;
+    if (deferred.owner == _ownerUid && deferred.owner == SharedPreferencesUtil().uid) {
+      unawaited(recoverPrevious(deferred.conversationId));
+    }
+  }
+
   /// Pointer recovery is how a cold Home finds the episode that closed while nothing was
   /// watching. Without a brake, every quiet poll (10–30 s) would re-read both pointers for
   /// as long as they resolve to nothing; once per window is enough, and an episode closing
@@ -476,7 +491,13 @@ class EpisodeProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (old != null && old.id != next?.id) {
       _closedOnHome(old.id);
       _remember(old);
-      if (recover && old.conversationIds.isNotEmpty) unawaited(recoverPrevious(old.conversationIds.last));
+      if (old.conversationIds.isNotEmpty) {
+        if (recover) {
+          unawaited(recoverPrevious(old.conversationIds.last));
+        } else if (!_foreground) {
+          _deferredPreviousRecovery = (owner: _ownerUid, conversationId: old.conversationIds.last);
+        }
+      }
     }
     if (episode != null && !episode.live) _remember(episode);
     if (next != null && old?.id != next.id) {
