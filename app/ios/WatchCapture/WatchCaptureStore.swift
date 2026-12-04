@@ -124,10 +124,19 @@ enum WatchCaptureStoreError: Error { case invalidRecord, missingRecord, conflict
 final class WatchCaptureStore: @unchecked Sendable {
     let root: URL
     private let lock = NSRecursiveLock()
+    private let cacheQueuedRecords: Bool
+    private let readRecordData: (URL) throws -> Data
+    private var queuedSnapshot: [WatchCaptureRecord]?
 
-    init(root: URL? = nil) {
+    // Opt in only when this instance owns every metadata write in the process.
+    // The phone's WatchCaptureHost is shared by both Flutter engines; the Watch
+    // and arbitrary multi-instance callers retain fresh disk reads by default.
+    init(root: URL? = nil, cacheQueuedRecords: Bool = false,
+         readRecordData: @escaping (URL) throws -> Data = { try Data(contentsOf: $0) }) {
         self.root = root ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("WatchQuickCaptures", isDirectory: true)
+        self.cacheQueuedRecords = cacheQueuedRecords
+        self.readRecordData = readRecordData
     }
 
     func audioURL(_ id: String) throws -> URL {
@@ -173,16 +182,37 @@ final class WatchCaptureStore: @unchecked Sendable {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         return try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" }
-            .map { try JSONDecoder().decode(WatchCaptureRecord.self, from: Data(contentsOf: $0)) }
+            .map { try JSONDecoder().decode(WatchCaptureRecord.self, from: readRecordData($0)) }
             .sorted { $0.createdAt > $1.createdAt }
+    }
+
+    /// Retry polling needs only queued work, never the retained saved history.
+    /// Populate atomically: an unreadable record is an error, not an empty inbox.
+    func queuedRecords() throws -> [WatchCaptureRecord] {
+        lock.lock(); defer { lock.unlock() }
+        if cacheQueuedRecords, let queuedSnapshot { return queuedSnapshot }
+        let queued = try records().filter { $0.status == "queued" }
+        if cacheQueuedRecords { queuedSnapshot = queued }
+        return queued
     }
 
     func save(_ record: WatchCaptureRecord) throws {
         lock.lock(); defer { lock.unlock() }
-        _ = try audioURL(record.id)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        try JSONEncoder().encode(record).write(
-            to: root.appendingPathComponent(record.id).appendingPathExtension("json"), options: .atomic)
+        do {
+            _ = try audioURL(record.id)
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            try JSONEncoder().encode(record).write(
+                to: root.appendingPathComponent(record.id).appendingPathExtension("json"), options: .atomic)
+        } catch {
+            queuedSnapshot = nil
+            throw error
+        }
+        // Publish only after the durable write, under the same lock as intake.
+        if queuedSnapshot != nil {
+            queuedSnapshot!.removeAll { $0.id == record.id }
+            if record.status == "queued" { queuedSnapshot!.append(record) }
+            queuedSnapshot!.sort { $0.createdAt > $1.createdAt }
+        }
     }
 
     func update(id: String, owner: String, _ change: (inout WatchCaptureRecord) -> Void) throws -> WatchCaptureRecord {

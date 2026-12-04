@@ -69,6 +69,8 @@ class ConnectivityService {
   bool _hasInterface = false;
   int _networkRevision = 0;
   int _probeRevision = 0;
+  Future<void>? _probeInFlight;
+  int? _probeNetwork;
 
   Future<void> init() {
     if (_disposed) return Future.error(StateError('ConnectivityService is disposed'));
@@ -96,7 +98,9 @@ class ConnectivityService {
     );
     try {
       final result = await (_readInterfaces?.call() ?? _connectivity.checkConnectivity());
-      if (!_disposed && revision == _networkRevision) await _handleConnectivityChange(result);
+      // The interface snapshot is local initialization; internet reachability
+      // is asynchronous state, not a prerequisite for rendering the app.
+      if (!_disposed && revision == _networkRevision) unawaited(_handleConnectivityChange(result));
       if (!_disposed) _isInitialized = true;
     } catch (_) {
       await _connectivitySubscription?.cancel();
@@ -104,6 +108,8 @@ class ConnectivityService {
       _connectivitySubscription = null;
       _probeSubscription = null;
       _probeRevision++;
+      _probeInFlight = null;
+      _probeNetwork = null;
       _initializing = null;
       rethrow;
     }
@@ -121,6 +127,8 @@ class ConnectivityService {
 
   Future<void> _handleConnectivityChange(List<ConnectivityResult> result) async {
     if (_disposed) return;
+    // Interface types cannot distinguish Wi-Fi networks. Every native sensor
+    // event remains a generation boundary; only timer ticks join a live probe.
     _networkRevision++;
     _interfaceKnown = true;
     // VPN, Bluetooth tethering and other interfaces can carry internet too.
@@ -128,19 +136,32 @@ class ConnectivityService {
     _hasInterface = result.any((interface) => interface != ConnectivityResult.none);
     final signature = networkSignature(result);
     final changed = _networkSignature != null && signature != _networkSignature;
+
     _networkSignature = signature;
     if (changed && _hasInterface && !_networkChangeController.isClosed) _networkChangeController.add(null);
     await _refreshInternet();
   }
 
-  Future<void> _refreshInternet() async {
-    if (_disposed || !_interfaceKnown) return;
+  Future<void> _refreshInternet() {
+    if (_disposed || !_interfaceKnown) return Future.value();
     final network = _networkRevision;
-    final probe = ++_probeRevision;
     if (!_hasInterface) {
+      _probeRevision++;
       _updateConnectionState(false);
-      return;
+      return Future.value();
     }
+    final pending = _probeInFlight;
+    if (pending != null && _probeNetwork == network) return pending;
+    final checking = _checkInternet(network, ++_probeRevision);
+    _probeNetwork = network;
+    _probeInFlight = checking;
+    unawaited(checking.then((_) {
+      if (identical(_probeInFlight, checking)) _probeInFlight = null;
+    }));
+    return checking;
+  }
+
+  Future<void> _checkInternet(int network, int probe) async {
     bool connected;
     try {
       connected = await (_probeInternet?.call() ?? _internetConnection.hasInternetAccess);

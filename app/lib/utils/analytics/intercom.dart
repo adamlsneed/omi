@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:intercom_flutter/intercom_flutter.dart';
+import 'package:flutter/foundation.dart';
 
+import 'package:omi/backend/http/api_fallback.dart';
 import 'package:omi/backend/preferences.dart';
 import 'package:omi/env/env.dart';
 import 'package:omi/utils/platform/platform_service.dart';
@@ -13,7 +15,61 @@ class IntercomManager {
 
   IntercomManager._internal();
 
-  Intercom get intercom => Intercom.instance;
+  Intercom get _intercom => Intercom.instance;
+  Future<void>? _initialization;
+
+  Future<void> initIntercom() {
+    final pending = _initialization;
+    if (pending != null) return pending;
+    final initialization = _initializeIntercom();
+    _initialization = initialization;
+    // Retry a failed initialization later, never duplicate a pending SDK call.
+    unawaited(initialization.then<void>((_) {}, onError: (Object error, StackTrace stack) {
+      if (identical(_initialization, initialization)) _initialization = null;
+    }));
+    return initialization;
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (!_isIntercomEnabled) return;
+    await initIntercom();
+    await action();
+  }
+
+  Future<void> displayMessenger() => _run(() => _intercom.displayMessenger());
+
+  /// Support login must not hold cached messages, app data or deep links.
+  /// Fence delayed work to the caller's current owner.
+  Future<void> _userConfiguration = Future<void>.value();
+  int _userConfigurationRevision = 0;
+
+  void configureUser({required String? uid, required bool Function() isCurrent, bool login = true}) {
+    final revision = ++_userConfigurationRevision;
+    // Native login cannot be cancelled. Serialize it so a late old login cannot
+    // finish after the new owner's login and replace that support identity.
+    _userConfiguration = _userConfiguration.then(
+      (_) => _configureUser(uid, () => revision == _userConfigurationRevision && isCurrent(), login),
+    );
+    unawaited(_userConfiguration);
+  }
+
+  Future<void> _configureUser(String? uid, bool Function() isCurrent, bool login) async {
+    try {
+      if (!_isIntercomEnabled) return;
+      await initIntercom();
+      if (!isCurrent()) return;
+      if (login && uid != null) {
+        await _intercom.loginIdentifiedUser(userId: uid);
+      } else if (login) {
+        await _intercom.loginUnidentifiedUser();
+      }
+      // No additional await between this owner check and the SDK side effect.
+      if (isCurrent()) await _intercom.updateUser(customAttributes: _userAttributes);
+    } catch (error) {
+      debugPrint('Support identity setup deferred: ${error.runtimeType}');
+      recordFallback(const ApiFallbackEvent(reason: ApiFallbackReason.error, outcome: ApiFallbackOutcome.degraded));
+    }
+  }
 
   /// Whether the messenger can be shown on this platform with the configured
   /// credentials. UI that offers a chat entry point hides itself when false.
@@ -26,11 +82,11 @@ class IntercomManager {
     return _instance;
   }
 
-  Future<void> initIntercom() async {
+  Future<void> _initializeIntercom() async {
     if (Env.intercomAppId == null) return;
     return PlatformService.executeIfSupportedAsync(
       _isIntercomEnabled,
-      () => intercom.initialize(
+      () => _intercom.initialize(
         Env.intercomAppId!,
         iosApiKey: Env.intercomIOSApiKey,
         androidApiKey: Env.intercomAndroidApiKey,
@@ -39,61 +95,46 @@ class IntercomManager {
   }
 
   Future displayChargingArticle(String device) async {
-    return PlatformService.executeIfSupportedAsync(_isIntercomEnabled, () async {
+    return _run(() async {
       if (device == 'Omi DevKit 2') {
-        return await intercom.displayArticle('10003257-how-to-charge-devkit2');
+        return await _intercom.displayArticle('10003257-how-to-charge-devkit2');
       } else if (device == 'Omi') {
-        return await intercom.displayArticle('12123047-how-to-charge-omi');
+        return await _intercom.displayArticle('12123047-how-to-charge-omi');
       } else {
-        return await intercom.displayArticle('9907475-how-to-charge-the-device');
+        return await _intercom.displayArticle('9907475-how-to-charge-the-device');
       }
     });
   }
 
   Future loginIdentifiedUser(String uid) async {
-    return PlatformService.executeIfSupportedAsync(_isIntercomEnabled, () => intercom.loginIdentifiedUser(userId: uid));
+    return _run(() => _intercom.loginIdentifiedUser(userId: uid));
   }
 
   Future loginUnidentifiedUser() async {
-    return PlatformService.executeIfSupportedAsync(_isIntercomEnabled, () => intercom.loginUnidentifiedUser());
+    return _run(() => _intercom.loginUnidentifiedUser());
   }
 
   Future displayEarnMoneyArticle() async {
-    return PlatformService.executeIfSupportedAsync(
-      _isIntercomEnabled,
-      () => intercom.displayArticle('10401566-build-publish-and-earn-with-omi-apps'),
-    );
+    return _run(() => _intercom.displayArticle('10401566-build-publish-and-earn-with-omi-apps'));
   }
 
   Future displayFirmwareUpdateArticle() async {
-    return PlatformService.executeIfSupportedAsync(
-      _isIntercomEnabled,
-      () => intercom.displayArticle('9995941-updating-your-devkit2-firmware'),
-    );
+    return _run(() => _intercom.displayArticle('9995941-updating-your-devkit2-firmware'));
   }
 
   Future logEvent(String eventName, {Map<String, dynamic>? metaData}) async {
-    return PlatformService.executeIfSupportedAsync(_isIntercomEnabled, () => intercom.logEvent(eventName, metaData));
+    return _run(() => _intercom.logEvent(eventName, metaData));
   }
 
   Future updateCustomAttributes(Map<String, dynamic> attributes) async {
-    return PlatformService.executeIfSupportedAsync(
-      _isIntercomEnabled,
-      () => intercom.updateUser(customAttributes: attributes),
-    );
+    return _run(() => _intercom.updateUser(customAttributes: attributes));
   }
 
   Future updateUser(String? email, String? name, String? uid) async {
-    return PlatformService.executeIfSupportedAsync(
-      _isIntercomEnabled,
-      () => intercom.updateUser(email: email, name: name, userId: uid),
-    );
+    return _run(() => _intercom.updateUser(email: email, name: name, userId: uid));
   }
 
-  Future<void> setUserAttributes() async {
-    return PlatformService.executeIfSupportedAsync(
-      _isIntercomEnabled,
-      () => updateCustomAttributes({
+  Map<String, dynamic> get _userAttributes => {
         'Notifications Enabled': _preferences.notificationsEnabled,
         'Location Enabled': _preferences.locationEnabled,
         'Apps Enabled Count': _preferences.enabledAppsCount,
@@ -102,14 +143,11 @@ class IntercomManager {
         'Calendar Enabled': _preferences.calendarEnabled,
         'Primary Language': _preferences.userPrimaryLanguage,
         'Authorized Storing Recordings': _preferences.permissionStoreRecordingsEnabled,
-      }),
-    );
-  }
+      };
+
+  Future<void> setUserAttributes() => _run(() => _intercom.updateUser(customAttributes: _userAttributes));
 
   Future<void> sendTokenToIntercom(String token) async {
-    return PlatformService.executeIfSupportedAsync(
-      _isIntercomEnabled,
-      () => Intercom.instance.sendTokenToIntercom(token),
-    );
+    return _run(() => _intercom.sendTokenToIntercom(token));
   }
 }

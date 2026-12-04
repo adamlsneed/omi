@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 import 'package:omi/backend/http/api/episodes.dart' as api;
 import 'package:omi/backend/http/api_result.dart';
@@ -19,7 +20,7 @@ typedef EpisodeDismissCall = Future<ApiResult<Episode>> Function(String episodeI
 ///
 /// [enabled] is the server capability. It starts false and stays false on a 404 or an
 /// `enabled: false` answer, so an older or switched-off server keeps today's per-conversation UI.
-class EpisodeProvider extends ChangeNotifier {
+class EpisodeProvider extends ChangeNotifier with WidgetsBindingObserver {
   EpisodeProvider({
     EpisodeLiveFetcher? fetchLive,
     Future<ApiResult<EpisodePageRead>> Function(DateTime, DateTime, {String? cursor})? fetchPage,
@@ -32,7 +33,39 @@ class EpisodeProvider extends ChangeNotifier {
         _lookup = lookup ?? api.getEpisodeForConversation,
         _wrapUp = wrapUp ?? api.wrapUpEpisode,
         _dismiss = dismiss ?? api.dismissEpisodeItem,
-        _clock = clock ?? DateTime.now;
+        _clock = clock ?? DateTime.now {
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  bool _foreground = true;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final foreground = state == AppLifecycleState.resumed;
+    if (_disposed || foreground == _foreground) return;
+    _foreground = foreground;
+    if (!foreground) {
+      _poll?.cancel();
+      _poll = null;
+      _scheduled = null;
+      _homeHold?.cancel();
+      _homeHold = null;
+      return;
+    }
+    // Only presentation reads pause. Capture, sockets and recording recovery
+    // have separate owners and continue unchanged while the app is hidden.
+    _ensureOwner();
+    if (_watchers > 0) {
+      unawaited(refreshLive());
+      _reschedule();
+    }
+    final from = _homeFrom;
+    final to = _homeTo;
+    final key = _homeKey;
+    if (from != null && to != null && key != null) _holdHome(from, to, key, _homeGeneration);
+  }
 
   final Future<ApiResult<EpisodePageRead>> Function(DateTime, DateTime, {String? cursor}) _fetchPage;
   List<Episode> _homeEpisodes = const [];
@@ -223,7 +256,7 @@ class EpisodeProvider extends ChangeNotifier {
   /// 20 per user/window over this provider's lifetime, plus ordinary explicit Home loads.
   /// One initial P-page load plus all automatic retries costs at most P + 20 calls.
   void _holdHome(DateTime from, DateTime to, String key, int generation) {
-    if (generation != _homeGeneration) return;
+    if (_disposed || !_foreground || generation != _homeGeneration) return;
     _homeHold?.cancel();
     final now = _clock();
     final episodeCalls = _homeHoldEpisodeCalls.putIfAbsent(_ownerUid, () => {});
@@ -495,8 +528,8 @@ class EpisodeProvider extends ChangeNotifier {
       case ApiSuccess(:final data):
         _enabled = data.enabled;
         final episode = data.episode;
-        _acceptLive(episode);
-        _recoverFromPointers();
+        _acceptLive(episode, recover: _foreground);
+        if (_foreground) _recoverFromPointers();
       case ApiFailure(:final problem) when problem.kind == ApiProblemKind.notFound:
         _enabled = false;
         _live = null;
@@ -522,7 +555,7 @@ class EpisodeProvider extends ChangeNotifier {
   Duration? _scheduled;
 
   void _reschedule() {
-    if (_disposed || _watchers == 0 || _scheduled == _interval) return;
+    if (_disposed || !_foreground || _watchers == 0 || _scheduled == _interval) return;
     _poll?.cancel();
     _scheduled = _interval;
     _poll = Timer.periodic(_interval, (_) => unawaited(refreshLive()));
@@ -562,11 +595,11 @@ class EpisodeProvider extends ChangeNotifier {
 
   /// Starts polling while at least one live surface is on screen.
   void watch() {
+    if (_disposed) return;
     _watchers++;
-    if (_watchers == 1) {
+    if (_watchers == 1 && _foreground) {
       unawaited(refreshLive());
-      _scheduled = _interval;
-      _poll = Timer.periodic(_interval, (_) => unawaited(refreshLive()));
+      _reschedule();
     }
   }
 
@@ -660,6 +693,7 @@ class EpisodeProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _homeHold?.cancel();
     _disposed = true;
     _homeConversations?.removeListener(_syncHomeVisibility);

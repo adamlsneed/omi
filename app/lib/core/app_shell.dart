@@ -434,11 +434,10 @@ class _AppShellState extends State<AppShell> {
       homeProvider.loadLanguagesThenSetupPrimary();
       context.read<UserProvider>().initialize();
       context.read<PeopleProvider>().initialize();
-      try {
-        await PlatformManager.instance.intercom.loginIdentifiedUser(SharedPreferencesUtil().uid);
-      } catch (e) {
-        Logger.debug('Failed to login to Intercom: $e');
-      }
+      PlatformManager.instance.intercom.configureUser(
+        uid: owner,
+        isCurrent: () => mounted && auth.isSignedIn() && SharedPreferencesUtil().uid == owner,
+      );
 
       if (!mounted) return false;
       context.read<MessageProvider>().setMessagesFromCache();
@@ -452,12 +451,12 @@ class _AppShellState extends State<AppShell> {
 
       NotificationService.instance.saveNotificationToken();
     } else {
-      if (!PlatformManager.instance.isAnalyticsSupported) {
-        await PlatformManager.instance.intercom.loginUnidentifiedUser();
-      }
-      if (!mounted) return false;
+      PlatformManager.instance.intercom.configureUser(
+        uid: null,
+        login: !PlatformManager.instance.isAnalyticsSupported,
+        isCurrent: () => mounted && !context.read<AuthenticationProvider>().isSignedIn(),
+      );
     }
-    PlatformManager.instance.intercom.setUserAttributes();
     return true;
   }
 
