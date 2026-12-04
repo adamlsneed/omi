@@ -14,6 +14,10 @@ Episode _episode(DateTime startedAt, {String id = 'ep1'}) => Episode(
     id: id, live: true, startedAt: startedAt, lastActivityAt: startedAt, title: '', conversationIds: const ['c1']);
 
 void main() {
+  // EpisodeProvider observes the app lifecycle; keep the production binding
+  // contract in these fake-clock tests as well as in widget tests.
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('LiveStartAnchor', () {
     test('server timer start replaces yesterday restart and follows same-id corrections', () {
       final anchor = LiveStartAnchor();

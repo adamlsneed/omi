@@ -5,7 +5,9 @@ import Flutter
 import UIKit
 
 final class WatchCaptureHost: WatchCaptureHostAPI {
-    let store = WatchCaptureStore()
+    // One native owner for intake and both Flutter engines; all metadata writes
+    // go through this store, so retry polling can reuse its queued-only snapshot.
+    let store = WatchCaptureStore(cacheQueuedRecords: true)
     private(set) var owner = ""
     private static let backgroundIdentifier = "com.omi.watch-capture.processing"
     private var foregroundMessenger: FlutterBinaryMessenger?
@@ -88,7 +90,7 @@ final class WatchCaptureHost: WatchCaptureHostAPI {
     private func finishWake(success: Bool) {
         let interrupted = Set(activePhases.keys)
         activePhases.removeAll()
-        if let records = try? store.records() {
+        if !interrupted.isEmpty, let records = try? store.queuedRecords() {
             for record in records where interrupted.contains(record.id) && record.status == "queued" {
                 sendReceipt(record)
             }
@@ -114,7 +116,7 @@ final class WatchCaptureHost: WatchCaptureHostAPI {
     }
 
     private func scheduleRetry() {
-        guard let records = try? store.records(), records.contains(where: { $0.status == "queued" }) else { return }
+        guard let records = try? store.queuedRecords(), !records.isEmpty else { return }
         let request = BGProcessingTaskRequest(identifier: Self.backgroundIdentifier)
         request.requiresNetworkConnectivity = true
         request.earliestBeginDate = Date(timeIntervalSinceNow: 60)
@@ -123,7 +125,7 @@ final class WatchCaptureHost: WatchCaptureHostAPI {
     }
 
     func processIfDue() {
-        guard let records = try? store.records(), records.contains(where: {
+        guard let records = try? store.queuedRecords(), records.contains(where: {
             $0.status == "queued" && $0.nextAttemptAt <= Date().timeIntervalSince1970
         }) else { return }
         requestProcessing()
@@ -149,7 +151,7 @@ final class WatchCaptureHost: WatchCaptureHostAPI {
     }
 
     func pendingCaptures() throws -> [WatchCaptureItem] {
-        let pending = try store.records().filter {
+        let pending = try store.queuedRecords().filter {
             $0.owner == owner && $0.status == "queued" && $0.nextAttemptAt <= Date().timeIntervalSince1970
         }
         var items: [WatchCaptureItem] = []

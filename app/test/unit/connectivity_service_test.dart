@@ -69,6 +69,48 @@ void main() {
     expect(reads, 1);
   });
 
+  test('initialization does not wait for an internet round trip', () async {
+    var initialized = false;
+    final startup = service.init().then((_) => initialized = true);
+    await settle();
+    expect(probes, hasLength(1));
+    expect(initialized, isTrue, reason: 'reachability must not hold the first frame');
+    probes.single.complete(false);
+    await startup;
+    await settle();
+    expect(service.isConnected, isFalse, reason: 'the asynchronous result still publishes');
+  });
+
+  test('periodic ticks join a pending probe in the same network generation', () async {
+    await boot(online: false);
+    internet.add(null);
+    final pending = probes.last;
+    for (var i = 0; i < 20; i++) {
+      internet.add(null);
+    }
+    expect(probes, hasLength(2), reason: 'one initial check plus one pending check, not 22 checks');
+    pending.complete(true);
+    await settle();
+    expect(changes, [false, true], reason: 'timer ticks must not invalidate the only live result');
+    internet.add(null);
+    expect(probes, hasLength(3), reason: 'a later poll must still detect silent internet loss');
+  });
+
+  test('a fresh interface event invalidates the old check even for the same interface type', () async {
+    await boot();
+    internet.add(null);
+    final oldWifi = probes.last;
+    // ConnectivityResult cannot distinguish Wi-Fi SSIDs. A new sensor event
+    // remains a generation boundary, unlike a periodic retry tick.
+    interfaces.add([ConnectivityResult.wifi]);
+    expect(probes, hasLength(3));
+    probes.last.complete(false);
+    await settle();
+    oldWifi.complete(true);
+    await settle();
+    expect(service.isConnected, isFalse);
+  });
+
   test('handover during startup wins over an older interface snapshot', () async {
     final snapshot = Completer<List<ConnectivityResult>>();
     read = () => snapshot.future;

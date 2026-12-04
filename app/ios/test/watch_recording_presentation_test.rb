@@ -377,6 +377,21 @@ class WatchRecordingPresentationTest < Minitest::Test
     end
   end
 
+  def test_idle_capture_polling_does_not_redecode_saved_history
+    Dir.mktmpdir('watch-capture-queue') do |directory|
+      binary = File.join(directory, 'capture-queue-test')
+      source = File.join(IOS_ROOT, 'WatchCapture', 'WatchCaptureStore.swift')
+      harness = File.join(IOS_ROOT, 'test/fixtures/watch_capture_queue_harness.swift')
+      stdout, stderr, status = Open3.capture3('swiftc', '-parse-as-library', source, harness, '-o', binary)
+      assert status.success?, "capture queue compile failed:\n#{stdout}\n#{stderr}"
+      stdout, stderr, status = Open3.capture3(binary, File.join(directory, 'inbox'))
+      assert status.success?, "capture queue assertions failed:\n#{stdout}\n#{stderr}"
+      assert_includes stdout, 'cached: 20 idle polls, 500 record reads (one cold inventory)'
+      assert_includes stdout, 'old host selection: 20 idle polls, 10000 record reads'
+      assert_includes stdout, 'ok: intake, retry, owner/time fields, receipt, restart, durability, failure'
+    end
+  end
+
   private
 
   def compile_and_run(*sources, binary:)

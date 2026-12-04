@@ -1,0 +1,4 @@
+{
+  "change": "Opening Omi no longer waits for support setup or an internet check, and hidden screens and Watch inbox checks avoid unnecessary background work.",
+  "platforms": ["ios"]
+}
