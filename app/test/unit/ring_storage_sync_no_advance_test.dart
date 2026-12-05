@@ -94,7 +94,7 @@ class _FakeLocalSync implements LocalWalSync {
 class _FakeRingDevice implements DeviceConnection {
   _FakeRingDevice({required this.ringInfo});
 
-  final RingInfo ringInfo;
+  RingInfo ringInfo;
   void Function(List<int>)? onBytes;
   final controller = StreamController<List<int>>.broadcast();
   final advanceCalls = <int>[];
@@ -147,6 +147,12 @@ class _FakeRingDevice implements DeviceConnection {
     required int? expectedRingId,
   }) async {
     advanceCalls.add(newReadSeq);
+    ringInfo = RingInfo(
+        readSeq: newReadSeq,
+        writeSeq: ringInfo.writeSeq,
+        capacityPackets: ringInfo.capacityPackets,
+        droppedPackets: ringInfo.droppedPackets,
+        packetSize: ringInfo.packetSize);
     return const RingCommandAck(status: RingProtocol.ackOk);
   }
 

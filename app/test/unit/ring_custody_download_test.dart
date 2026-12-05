@@ -92,6 +92,7 @@ class _FakeRingDevice implements DeviceConnection {
     if (after != null && advances.isNotEmpty) {
       final r = after;
       postAckInfo = null;
+      ringInfo = r;
       return r;
     }
     return ringInfo;
@@ -119,6 +120,9 @@ class _FakeRingDevice implements DeviceConnection {
   }) async {
     advances.add(_Advance(newReadSeq, expectedEpoch, expectedRingId));
     if (!_firstAdvance.isCompleted) _firstAdvance.complete();
+    if (ackStatus == RingProtocol.ackOk) {
+      ringInfo = _info(readSeq: newReadSeq, writeSeq: ringInfo.writeSeq, caps: caps, ringId: ringInfo.ringId);
+    }
     return RingCommandAck(status: ackStatus);
   }
 
@@ -319,7 +323,7 @@ void main() {
   });
 
   test('records from different days never share a chunk; a stale restarted clock gets its own run', () async {
-    final card = _FakeRingDevice(ringInfo: _info());
+    final card = _FakeRingDevice(ringInfo: _info(writeSeq: 10));
     final local = _FakeLocalSync();
     final wal = ringWal(records: 5);
     final sync = syncWith(local, card, wal);
