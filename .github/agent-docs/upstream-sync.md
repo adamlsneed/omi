@@ -91,6 +91,11 @@ receipt requirements are owned by `ios-install.md`, under "Watch Idea and Task
 capture". A foreground-iPhone requirement is a regression. Ideas use the existing
 Ideas folder, not memories; pendant recording remains independent.
 
+Preserve the bounded pendant-download and durable per-window acknowledgement
+contract in `pendant-transfer.md`. An upstream equivalent may replace the fork
+implementation only with the same interruption, resume and whole-backlog safety
+behavior verified; an all-ring read with a finite deadline is not equivalent.
+
 Document meaningful resolutions and their verification in the PR. Commit a clean
 resolved merge and continue, repairing integration fallout as needed.
 
@@ -109,9 +114,17 @@ make preflight
 ```
 
 Run the documented Swift, Flutter, native iOS, firmware, web or other component
-checks for the affected paths. For Watch changes, include the native recording
-and Flutter worker tests listed in `ios-install.md`. Verify generated outputs
-without committing incidental CocoaPods lockfile or local signing changes.
+checks for the affected paths. Also run the pendant transfer regression gate from
+`pendant-transfer.md` after **every** upstream merge, even if changed-path selection
+omits it, while the Flutter checkout still has hermetic test configuration:
+
+```bash
+(cd app && bash test.sh test/services/wals/ring_storage_window_test.dart)
+```
+
+For Watch changes, include the native recording and Flutter worker tests listed
+in `ios-install.md`. Verify generated outputs without committing incidental
+CocoaPods lockfile or local signing changes.
 
 If an apparent upstream failure needs attribution, reproduce it in an isolated
 checkout of the selected upstream revision. Attribution does not turn a failure
