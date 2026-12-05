@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,6 +11,7 @@ import 'package:omi/backend/preferences.dart';
 import 'package:omi/utils/debug_log_manager.dart';
 import 'package:omi/backend/schema/bt_device/bt_device.dart';
 import 'package:omi/backend/schema/conversation.dart';
+import 'package:omi/models/sync_state.dart';
 import 'package:omi/services/devices/connectors/device_connection.dart';
 import 'package:omi/services/devices/ring_protocol.dart';
 import 'package:omi/services/wals/pendant_ring_custody.dart';
@@ -24,6 +26,34 @@ class _Listener implements IWalSyncListener {
   void onWalUpdated() {}
   @override
   void onWalSynced(Wal wal, {ServerConversation? conversation}) {}
+}
+
+class _Progress implements IWalSyncProgressListener {
+  final values = <double>[];
+
+  @override
+  void onWalSyncedProgress(double percentage,
+      {double? speedKBps,
+      SyncPhase? phase,
+      int? currentFile,
+      int? totalFiles,
+      int? uploadedBytes,
+      int? totalBytesToUpload}) {
+    values.add(percentage);
+  }
+}
+
+// Timers are virtual, while actual file flushes still complete on the real I/O
+// event loop. Do not advance virtual time while waiting for those writes.
+Future<void> _pumpIo(FakeAsync clock, bool Function() settled) async {
+  final deadline = Stopwatch()..start();
+  while (deadline.elapsed < const Duration(seconds: 15)) {
+    clock.flushMicrotasks();
+    clock.elapse(Duration.zero);
+    if (settled()) return;
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+  }
+  throw StateError('Virtual-clock transfer did not settle its real file I/O');
 }
 
 class _Local implements LocalWalSync {
@@ -251,6 +281,159 @@ void main() {
     expect(wal.status, WalStatus.synced);
     expect(card.readSeq, 4104);
     expect(card.writeSeq, greaterThan(card.readSeq));
+  });
+
+  test('syncAll never publishes completed download after the next window disconnects', () async {
+    final progress = _Progress();
+    card.onRead = (start, count) async {
+      if (card.requests.length == 2) {
+        await card.streams.last.close();
+      } else {
+        await card.deliver(start, count);
+      }
+    };
+    await sync.syncAll(progress: progress);
+    expect(wal.status, WalStatus.miss);
+    expect(card.advances, [4101]);
+    expect(card.requests, hasLength(2));
+    expect(progress.values, isNot(contains(1.0)));
+    expect(local.added.fold<int>(0, (n, w) => n + w.totalFrames), 4096);
+  });
+
+  test('full receive progress stays below completion until durable proof and frontier confirmation', () async {
+    card.writeSeq = 7;
+    final progress = _Progress();
+    final proofEntered = Completer<void>();
+    final releaseProof = Completer<void>();
+    local.onProof = () async {
+      if (!proofEntered.isCompleted) proofEntered.complete();
+      await releaseProof.future;
+    };
+    Timer? delivery;
+    card.onRead = (start, count) async {
+      delivery = Timer(const Duration(milliseconds: 250), () {
+        unawaited(card.deliver(start, count));
+      });
+    };
+    final transfer = sync.syncAll(progress: progress);
+    try {
+      await proofEntered.future.timeout(const Duration(seconds: 10));
+      expect(progress.values, isNotEmpty);
+      expect(progress.values, isNot(contains(1.0)));
+      expect(card.advances, isEmpty);
+      releaseProof.complete();
+      await transfer;
+      expect(progress.values.last, 1.0);
+      expect(card.advances, [7]);
+      expect(wal.status, WalStatus.synced);
+    } finally {
+      if (!releaseProof.isCompleted) releaseProof.complete();
+      await transfer;
+      delivery?.cancel();
+    }
+  });
+
+  test('window deadlines reset across a drain longer than thirty virtual minutes', () async {
+    final clock = FakeAsync();
+    const windows = 17;
+    card.writeSeq = card.readSeq + windows * ringReadWindowRecords;
+    final timers = <Timer>[];
+    card.onRead = (start, count) async {
+      // Return the command immediately, just like the real transport. DATA
+      // arrives later, after production has installed its completion deadline.
+      card.receive!(_begin(start, count));
+      card.receive!(_record(start));
+      var sent = 1;
+      timers.add(Timer.periodic(const Duration(seconds: 10), (timer) {
+        final end = timer.tick == 11 ? count : (count * timer.tick ~/ 11);
+        while (sent < end) {
+          card.receive!(_record(start + sent++));
+        }
+        if (sent == count) {
+          timer.cancel();
+          card.receive!(_done(start + count));
+        }
+      }));
+    };
+    Object? failure;
+    var finished = false;
+    clock.run((_) {
+      sync.syncWal(wal: wal).then<void>((_) {
+        finished = true;
+      }, onError: (Object e) {
+        failure = e;
+        finished = true;
+      });
+    });
+    try {
+      for (var window = 0; window < windows; window++) {
+        await _pumpIo(clock, () => finished || card.requests.length == window + 1);
+        expect(failure, isNull);
+        expect(finished, isFalse);
+        for (var tick = 0; tick < 11; tick++) {
+          clock.elapse(const Duration(seconds: 10));
+          await _pumpIo(clock, () => clock.microtaskCount == 0);
+        }
+        await _pumpIo(clock, () => finished || card.advances.length == window + 1);
+        expect(failure, isNull);
+      }
+      await _pumpIo(clock, () => finished);
+      expect(clock.elapsed, greaterThan(const Duration(minutes: 30)));
+      expect(failure, isNull);
+      expect(card.requests, hasLength(windows));
+      expect(card.advances, hasLength(windows));
+      expect(wal.status, WalStatus.synced);
+    } finally {
+      for (final timer in timers) {
+        timer.cancel();
+      }
+    }
+  });
+
+  test('active DATA cannot bypass a window deadline; partial files survive fresh-INFO retry', () async {
+    final clock = FakeAsync();
+    card.writeSeq = card.readSeq + ringReadWindowRecords;
+    Timer? data;
+    card.onRead = (start, count) async {
+      card.receive!(_begin(start, count));
+      var sent = 0;
+      data = Timer.periodic(const Duration(seconds: 1), (_) => card.receive!(_record(start + sent++)));
+    };
+    Object? failure;
+    var finished = false;
+    clock.run((_) {
+      sync.syncWal(wal: wal).then<void>((_) {
+        finished = true;
+      }, onError: (Object e) {
+        failure = e;
+        finished = true;
+      });
+    });
+    try {
+      await _pumpIo(clock, () => card.requests.isNotEmpty);
+      clock.elapse(const Duration(seconds: 119));
+      await _pumpIo(clock, () => clock.microtaskCount == 0);
+      expect(finished, isFalse);
+      clock.elapse(const Duration(seconds: 1));
+      await _pumpIo(clock, () => finished);
+      expect(failure, isNotNull);
+      expect(card.stops, greaterThan(0));
+      expect(card.advances, isEmpty);
+      expect(wal.status, WalStatus.miss);
+      expect(local.added, isNotEmpty);
+      final original = File((await Wal.getFilePath(local.added.first.filePath))!);
+      final bytes = await original.readAsBytes();
+      data?.cancel();
+      card.onRead = null;
+      card.epoch++;
+      await sync.syncWal(wal: wal);
+      expect(card.requests.map((r) => r.start), [5, 5]);
+      expect(card.advances, [5 + ringReadWindowRecords]);
+      expect(await original.readAsBytes(), bytes);
+      expect(wal.status, WalStatus.synced);
+    } finally {
+      data?.cancel();
+    }
   });
 
   test('disconnect after an acknowledged window resumes from device INFO, not the old start', () async {

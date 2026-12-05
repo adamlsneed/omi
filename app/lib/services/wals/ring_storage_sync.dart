@@ -379,13 +379,18 @@ class RingStorageSyncImpl implements RingStorageSync {
     DebugLogManager.logInfo('RingStorageSync: Starting sync');
 
     final resp = SyncLocalFilesResponse(newConversationIds: [], updatedConversationIds: []);
+    var snapshotComplete = true;
 
     try {
       for (final wal in wals) {
-        if (_isCancelled) break;
+        if (_isCancelled) {
+          snapshotComplete = false;
+          break;
+        }
         final complete = await _syncRing(wal, progress: progress);
         _syncPhase = 'finalize';
         if (!complete) {
+          snapshotComplete = false;
           // Leave wal.status as miss so the next sync session retries it.
           // This preserves the "resume from same read_seq" guarantee — pairing
           // with the no-advance-on-failure invariant in _syncRing.
@@ -401,6 +406,7 @@ class RingStorageSyncImpl implements RingStorageSync {
       }
     } catch (e, st) {
       Logger.debug('RingStorageSync.syncAll: error: $e');
+      snapshotComplete = false;
       DebugLogManager.logError(e, st, 'RingStorageSync failed', {
         'device': _device?.id,
         'error': e.toString(),
@@ -413,7 +419,9 @@ class RingStorageSyncImpl implements RingStorageSync {
       }
     }
 
-    progress?.onWalSyncedProgress(1.0, speedKBps: _currentSpeedKBps);
+    if (snapshotComplete && !_isCancelled) {
+      progress?.onWalSyncedProgress(1.0, speedKBps: _currentSpeedKBps);
+    }
     return resp;
   }
 
@@ -896,7 +904,9 @@ class RingStorageSyncImpl implements RingStorageSync {
         if (wal.storageTotalBytes > 0) {
           final consumedBytes = (readStart - snapshotStart + recordsConsumed) * RingProtocol.recordSize;
           final snapshotBytes = (snapshotEnd - snapshotStart) * RingProtocol.recordSize;
-          final pct = (consumedBytes / snapshotBytes).clamp(0.0, 1.0);
+          // Receiving the tail is not a committed transfer. Reserve completion
+          // for the caller after durable persistence and frontier confirmation.
+          final pct = (consumedBytes / snapshotBytes).clamp(0.0, 0.99);
           wal.deviceDownloadFraction = pct;
           wal.syncSpeedKBps = _currentSpeedKBps;
           final remainingBytes = snapshotBytes - consumedBytes;
