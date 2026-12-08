@@ -88,3 +88,9 @@ in the same snapshot manifest. Acceptance requires the pinned registry blob and
 individual diagnostic text, and reports each as upstream-owned debt. Schema,
 source coverage, rendered documentation, overdue-review handling, and unlisted
 errors retain their existing rules. Editing registry bytes disables this acceptance.
+
+For the December 8 sync, Adam separately approved 48 exact backend line-count
+changes for base 8125373907a8ab7d68256dc648422f72cff45e97 and upstream
+1d68e5b33b2e270c85b1b0aa5d4cdb128f2a437d. The manifest pins each path, blob,
+and size endpoints. Other source, base or upstream revisions remain subject to
+the normal gate; this changes neither the backend mirror rule nor other checks.

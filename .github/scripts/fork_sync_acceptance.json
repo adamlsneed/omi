@@ -326,5 +326,252 @@
       ]
     }
   },
-  "feature_review_approval": "Adam explicitly approved these 73 exact deadline diagnostics in this chat on 2026-11-09 America/Chicago."
+  "feature_review_approval": "Adam explicitly approved these 73 exact deadline diagnostics in this chat on 2026-11-09 America/Chicago.",
+  "december_8_line_count": {
+    "approval": "Adam explicitly approved these 48 exact backend line-count changes for the December 8 sync.",
+    "base": "8125373907a8ab7d68256dc648422f72cff45e97",
+    "upstream": "1d68e5b33b2e270c85b1b0aa5d4cdb128f2a437d",
+    "paths": {
+      "backend/config/client_telemetry.py": {
+        "blob": "5dcd40516cfe41b7670bb7b32360a14340fddfb9",
+        "base_lines": 1488,
+        "candidate_lines": 1535
+      },
+      "backend/database/action_items.py": {
+        "blob": "36aafe57aa6b38ed5be90a0c21c5c66d4207331a",
+        "base_lines": 2182,
+        "candidate_lines": 2227
+      },
+      "backend/database/batch_pipeline_projection.py": {
+        "blob": "c84df3d471a3c1e4a25001b40982d10981730511",
+        "base_lines": 934,
+        "candidate_lines": 1700
+      },
+      "backend/database/batch_pipeline_store.py": {
+        "blob": "90bb1e5e3e4d01739a97f8209d231bf1d3b6e80f",
+        "base_lines": 1054,
+        "candidate_lines": 1597
+      },
+      "backend/database/conversation_finalization_jobs.py": {
+        "blob": "14c1d11c9ec8868257e52e1657b8256f3e5096e4",
+        "base_lines": 3630,
+        "candidate_lines": 3873
+      },
+      "backend/database/conversations.py": {
+        "blob": "79c0fe18414ab8c9cc90f3c8121811000d4e7715",
+        "base_lines": 4950,
+        "candidate_lines": 6616
+      },
+      "backend/database/conversations_v3.py": {
+        "blob": "69fcc30666d9690aed4d89efb98f31b176241f15",
+        "base_lines": 0,
+        "candidate_lines": 3251
+      },
+      "backend/database/firestore_index_registry.py": {
+        "blob": "a73c5005495e43616c233a7116072279e33bdf32",
+        "base_lines": 2330,
+        "candidate_lines": 2451
+      },
+      "backend/database/memories.py": {
+        "blob": "3b91c446543a3b514e6c00f348f8053f296b3deb",
+        "base_lines": 1971,
+        "candidate_lines": 2012
+      },
+      "backend/database/memory_apply_store.py": {
+        "blob": "f423447eef3b6ce048a6b1ce5992016334d42fe6",
+        "base_lines": 2869,
+        "candidate_lines": 2893
+      },
+      "backend/database/redis_db.py": {
+        "blob": "89668f1baf67883a45386508de61a3625ff38a21",
+        "base_lines": 1546,
+        "candidate_lines": 1755
+      },
+      "backend/database/users.py": {
+        "blob": "fe63745557f5fc3f8e0872cf60fc92abe3cb8e96",
+        "base_lines": 2521,
+        "candidate_lines": 3279
+      },
+      "backend/database/vector_db.py": {
+        "blob": "d583936a0ea850c483f23a4bde566bb07e60dbb1",
+        "base_lines": 1442,
+        "candidate_lines": 1506
+      },
+      "backend/routers/apps.py": {
+        "blob": "9f05a83aab1c0046303998874de01d36dce10214",
+        "base_lines": 2739,
+        "candidate_lines": 2915
+      },
+      "backend/routers/chat.py": {
+        "blob": "c03e1c7fa405057f953925b65f9933ab49d18dec",
+        "base_lines": 1809,
+        "candidate_lines": 1881
+      },
+      "backend/routers/conversations.py": {
+        "blob": "b90dd73b31999597cffc29f63de1548580202587",
+        "base_lines": 2592,
+        "candidate_lines": 3715
+      },
+      "backend/routers/developer.py": {
+        "blob": "91ea2bcbc2abcdab18cd6df8c383e9e7a21cba15",
+        "base_lines": 2870,
+        "candidate_lines": 3078
+      },
+      "backend/routers/listen/conversations.py": {
+        "blob": "f415913454a64d50257f72cd1f587a091167e459",
+        "base_lines": 1073,
+        "candidate_lines": 1626
+      },
+      "backend/routers/listen/receiver.py": {
+        "blob": "131952df8c4de5abe14ad83777e327ed3869e510",
+        "base_lines": 2995,
+        "candidate_lines": 3084
+      },
+      "backend/routers/listen/runtime.py": {
+        "blob": "6cd549805f840f95ab17180b2264a9f3e2dac372",
+        "base_lines": 1498,
+        "candidate_lines": 1582
+      },
+      "backend/routers/listen/transcripts.py": {
+        "blob": "d81862b3a5ab7dfa7ee2fa9f05ec95e3e4533f4b",
+        "base_lines": 1817,
+        "candidate_lines": 1878
+      },
+      "backend/routers/payment.py": {
+        "blob": "d19666b599ea1b050a438d11e087cd80e6c178a7",
+        "base_lines": 1982,
+        "candidate_lines": 2885
+      },
+      "backend/routers/pusher.py": {
+        "blob": "9411c522b692e4433f256cc935e69320f477b6d9",
+        "base_lines": 2032,
+        "candidate_lines": 2274
+      },
+      "backend/routers/sync.py": {
+        "blob": "14c0b64da5fb01678678664900f8833bcfb19cf0",
+        "base_lines": 3819,
+        "candidate_lines": 4816
+      },
+      "backend/routers/users.py": {
+        "blob": "91850e4ad3a42289f81f6058c0107ae138902bda",
+        "base_lines": 2759,
+        "candidate_lines": 3069
+      },
+      "backend/scripts/check_cloud_run_env_drift.py": {
+        "blob": "afb2e566f0674bad25031e5ac2d3f83b750cfc42",
+        "base_lines": 2447,
+        "candidate_lines": 2448
+      },
+      "backend/testing/listen_pusher_stack/run.py": {
+        "blob": "d316a6550406c4104e823e6d6fa5151005f61ee8",
+        "base_lines": 1980,
+        "candidate_lines": 1989
+      },
+      "backend/utils/apps.py": {
+        "blob": "07d90369f62ffef7402a56b854615064789812fd",
+        "base_lines": 1765,
+        "candidate_lines": 1836
+      },
+      "backend/utils/batch_pipeline/intake.py": {
+        "blob": "257c302cc9fbca78d0e9d7001cafa0d6fffb1416",
+        "base_lines": 1063,
+        "candidate_lines": 1832
+      },
+      "backend/utils/batch_pipeline/projection.py": {
+        "blob": "227b8c4339e015a2408030b543c86bd031645dfd",
+        "base_lines": 1722,
+        "candidate_lines": 2071
+      },
+      "backend/utils/batch_pipeline/provider_stt.py": {
+        "blob": "8972e0b5743871bd259823be39af6549dfafcaae",
+        "base_lines": 1205,
+        "candidate_lines": 1614
+      },
+      "backend/utils/conversations/process_conversation.py": {
+        "blob": "9aa89466bdefc04f189b9ff849088d3babcae0f0",
+        "base_lines": 3408,
+        "candidate_lines": 3673
+      },
+      "backend/utils/conversations/speaker_resolution.py": {
+        "blob": "dcbb7033e647c3c9528f61ab5004863662333bb1",
+        "base_lines": 1569,
+        "candidate_lines": 1733
+      },
+      "backend/utils/conversations/v3/service.py": {
+        "blob": "c29bda5d83ef9ac9b1f8bf7008c46db0aa288c0e",
+        "base_lines": 0,
+        "candidate_lines": 2782
+      },
+      "backend/utils/enrichment/outbox.py": {
+        "blob": "060ca6c30f04c60fb72326a17e8faf2787686239",
+        "base_lines": 1158,
+        "candidate_lines": 1526
+      },
+      "backend/utils/mcp_server/registry.py": {
+        "blob": "c8acda478c6d5ab2bcf189c9e2321a4e6f7d28c2",
+        "base_lines": 1388,
+        "candidate_lines": 1533
+      },
+      "backend/utils/memory/canonical_memory_adapter.py": {
+        "blob": "49bf2d1a292aac40ad19644374db654b8a15fa90",
+        "base_lines": 3970,
+        "candidate_lines": 4232
+      },
+      "backend/utils/memory/memory_service.py": {
+        "blob": "4be611a3d0048d28dc430ef2e6152a2e4d4f8518",
+        "base_lines": 4709,
+        "candidate_lines": 4891
+      },
+      "backend/utils/metrics.py": {
+        "blob": "837a77071f93fade092475c52efb043a182fa5f1",
+        "base_lines": 1732,
+        "candidate_lines": 1824
+      },
+      "backend/utils/other/notifications.py": {
+        "blob": "87d6e08fe600ec834cf05b591d76c2e9ad563b58",
+        "base_lines": 1456,
+        "candidate_lines": 1532
+      },
+      "backend/utils/other/storage.py": {
+        "blob": "eeec27e983d1dd9416be13f77575b705fcba9f09",
+        "base_lines": 2684,
+        "candidate_lines": 3013
+      },
+      "backend/utils/retrieval/agentic.py": {
+        "blob": "8b5788d00afce394eeafa289f26850a43ed3b08b",
+        "base_lines": 1937,
+        "candidate_lines": 1942
+      },
+      "backend/utils/retrieval/tools/calendar_tools.py": {
+        "blob": "495147b71666ad4027a578338701e79934c12be4",
+        "base_lines": 1489,
+        "candidate_lines": 1570
+      },
+      "backend/utils/stt/pre_recorded.py": {
+        "blob": "7a7a7e72b1cd26ac39b4d4545cdc435663d675a9",
+        "base_lines": 1484,
+        "candidate_lines": 1659
+      },
+      "backend/utils/stt/streaming.py": {
+        "blob": "7c1694c0847a7d28f1e8112320c8d9b554bdc1cc",
+        "base_lines": 2626,
+        "candidate_lines": 2661
+      },
+      "backend/utils/subscription.py": {
+        "blob": "4b5c840dde7feb0fa9b4feace1b6e43d0d390810",
+        "base_lines": 1836,
+        "candidate_lines": 1953
+      },
+      "backend/utils/sync/assignment.py": {
+        "blob": "8cc1208275338baa14f29f645bb4123b08526d10",
+        "base_lines": 1536,
+        "candidate_lines": 1727
+      },
+      "backend/utils/sync/pipeline.py": {
+        "blob": "39afa9e1244875dd3d766ebe759229fd476cee5f",
+        "base_lines": 4005,
+        "candidate_lines": 4087
+      }
+    }
+  }
 }

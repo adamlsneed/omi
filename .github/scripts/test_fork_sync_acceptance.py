@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import check_speaker_label_interpolation as speaker
 import check_product_file_line_count_ratchet as size
+import fork_sync_acceptance
 
 
 def blob(source):
@@ -18,6 +19,20 @@ def blob(source):
 
 
 class ApprovedSnapshotTests(unittest.TestCase):
+    def test_december_sync_acceptance_is_bound_to_base_revision_path_and_bytes(self):
+        path = 'backend/utils/example.py'
+        source = '# line\n' * 1501
+        entry = {'blob': blob(source), 'base_lines': 1500, 'candidate_lines': 1501}
+        snapshot = {'base': 'base', 'upstream': 'upstream', 'paths': {path: entry}}
+        with patch('fork_sync_acceptance.ACCEPTANCE', {'december_8_line_count': snapshot}):
+            accepted = fork_sync_acceptance.accepted_sync_size
+            self.assertEqual(accepted(path, source.encode(), 'base', 'upstream'), entry)
+            self.assertFalse(accepted(path, (source + '# extra\n').encode(), 'base', 'upstream'))
+            self.assertFalse(accepted('backend/utils/unlisted.py', source.encode(), 'base', 'upstream'))
+            self.assertFalse(accepted(path, source.encode(), 'other-base', 'upstream'))
+            self.assertFalse(accepted(path, source.encode(), 'base', 'other-upstream'))
+            self.assertFalse(accepted(path, source.encode(), 'base', None))
+
     def test_speaker_acceptance_is_exact_and_still_reported(self):
         path = 'backend/utils/example.py'
         source = 'label = f"{speaker_id}"\n'
@@ -85,6 +100,39 @@ class ApprovedSnapshotTests(unittest.TestCase):
                 unlisted = 'backend/utils/unlisted.py'
                 (root / unlisted).write_text(source)
                 self.assertTrue(size.evaluate_changes(root, base, {unlisted}, {}))
+
+
+class DecemberSyncGateTests(unittest.TestCase):
+    def test_evaluator_fails_closed_for_revision_path_bytes_and_endpoints(self):
+        source = b'# line\n' * 1501
+        path = 'backend/utils/example.py'
+        digest = fork_sync_acceptance.hashlib.sha1(
+            b'blob ' + str(len(source)).encode() + b'\0' + source
+        ).hexdigest()
+        snapshot = {'base': 'base', 'upstream': 'upstream', 'paths': {
+            path: {'blob': digest, 'base_lines': 1500, 'candidate_lines': 1501}
+        }}
+
+        class Result:
+            stdout = source
+
+        def evaluate(base='base', revision='upstream', name=path, raw=source, base_count=1500):
+            Result.stdout = raw
+            with patch.object(size, 'source_count_at_ref', side_effect=[1501, base_count]), \
+                 patch.object(size.subprocess, 'run', return_value=Result()), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                return size.evaluate_changes(
+                    Path('.'), base, {name}, {}, candidate_ref='candidate', sync_revision=revision
+                )
+
+        with patch.object(fork_sync_acceptance, 'ACCEPTANCE', {'december_8_line_count': snapshot}):
+            self.assertEqual(evaluate(), [])
+            self.assertTrue(evaluate(revision='different'))
+            self.assertTrue(evaluate(base='different'))
+            self.assertTrue(evaluate(name='backend/utils/unlisted.py'))
+            self.assertTrue(evaluate(raw=source.replace(b'line', b'xxxx', 1)))
+            self.assertTrue(evaluate(base_count=1499))
+
 
 
 if __name__ == '__main__':

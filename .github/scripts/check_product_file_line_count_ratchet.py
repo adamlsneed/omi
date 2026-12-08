@@ -24,7 +24,7 @@ warning rather than a failure.
 
 from __future__ import annotations
 
-from fork_sync_acceptance import accepted_entry
+from fork_sync_acceptance import accepted_entry, accepted_sync_size
 
 import argparse
 import os
@@ -245,6 +245,7 @@ def evaluate_changes(
     exceptions: dict[str, LineCountException],
     *,
     candidate_ref: str | None = None,
+    sync_revision: str | None = None,
 ) -> list[str]:
     failures: list[str] = []
     used: set[str] = set()
@@ -268,6 +269,10 @@ def evaluate_changes(
         approved = accepted_entry('line_count', relative, raw)
         if approved and approved['base_lines'] == expected_base and approved['candidate_lines'] == current:
             print(f'WARN: {relative}: approved November 9 upstream size baseline ({expected_base} -> {current})')
+            continue
+        approved_sync = accepted_sync_size(relative, raw, base, sync_revision) if candidate_ref else {}
+        if approved_sync and approved_sync['base_lines'] == expected_base and approved_sync['candidate_lines'] == current:
+            print(f'WARN: {relative}: approved December 8 upstream size baseline ({expected_base} -> {current})')
             continue
         exception = exceptions.get(relative)
         if exception is None:
@@ -340,16 +345,25 @@ def main() -> int:
         verify_commit(root, args.base, "base")
         verify_commit(root, args.head, "head")
         candidate_tree = synthetic_merge_tree(root, args.base, args.head)
+        base_commit = subprocess.check_output(
+            ['git', 'rev-parse', f'{args.base}^{{commit}}'], cwd=root, text=True, env=clean_git_env()
+        ).strip()
+        upstream = subprocess.run(
+            ['git', 'merge-base', args.head, 'refs/remotes/upstream/main'], cwd=root,
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=clean_git_env()
+        )
+        sync_revision = upstream.stdout.strip() if upstream.returncode == 0 else None
         changed = read_changed_files(args.changed_files)
         body = args.pr_body_file.read_text(encoding="utf-8") if args.pr_body_file else ""
         exceptions, failures = parse_exceptions(body)
         failures.extend(
             evaluate_changes(
                 root,
-                args.base,
+                base_commit,
                 changed,
                 exceptions,
                 candidate_ref=candidate_tree,
+                sync_revision=sync_revision,
             )
         )
     except (OSError, UnicodeError, ValueError) as error:
