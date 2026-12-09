@@ -353,7 +353,7 @@
   },
   "feature_review_approval": "Adam explicitly approved these 73 exact deadline diagnostics in this chat on 2026-11-09 America/Chicago.",
   "december_8_line_count": {
-    "approval": "Adam explicitly approved these 48 exact backend line-count changes for the December 8 sync.",
+    "approval": "Adam explicitly approved these 48 exact backend line-count changes for the December 8 sync. On 2026-12-09 Adam approved the 23 app/desktop size changes at their final merged bytes.",
     "base": "8125373907a8ab7d68256dc648422f72cff45e97",
     "upstream": "1d68e5b33b2e270c85b1b0aa5d4cdb128f2a437d",
     "paths": {
@@ -596,6 +596,121 @@
         "blob": "39afa9e1244875dd3d766ebe759229fd476cee5f",
         "base_lines": 4005,
         "candidate_lines": 4087
+      },
+      "app/lib/backend/http/api/conversations.dart": {
+        "blob": "636c996be74e7258d24f0e36357d6d96e00fa4fd",
+        "base_lines": 1503,
+        "candidate_lines": 2046
+      },
+      "app/lib/backend/preferences.dart": {
+        "blob": "30d946e906331f401d2cffa3f0948fccd0115b49",
+        "base_lines": 1773,
+        "candidate_lines": 1910
+      },
+      "app/lib/pages/action_items/action_items_page.dart": {
+        "blob": "4605ddb1d5910b0935e2cb8532e57b3ff127ddb1",
+        "base_lines": 1468,
+        "candidate_lines": 1507
+      },
+      "app/lib/pages/conversation_detail/page.dart": {
+        "blob": "3243a3ef43ac7570bab36555b446321e97074afa",
+        "base_lines": 1443,
+        "candidate_lines": 2231
+      },
+      "app/lib/pages/settings/transcription_settings_page.dart": {
+        "blob": "95a0b3a078629f11011b0b1b5cb0ff17c38d448d",
+        "base_lines": 1589,
+        "candidate_lines": 1675
+      },
+      "app/lib/pages/settings/widgets/plans_sheet.dart": {
+        "blob": "6ccdf1b1a5813f675071c7907f212d114f241930",
+        "base_lines": 1316,
+        "candidate_lines": 1575
+      },
+      "app/lib/providers/action_items_provider.dart": {
+        "blob": "0b8d5d158c550212d9bd2ea4901cc5939a2f9a94",
+        "base_lines": 1533,
+        "candidate_lines": 1561
+      },
+      "app/lib/providers/conversation_provider.dart": {
+        "blob": "96918c622341a8b6b6b6f45b73c6f3ec6ca3cd85",
+        "base_lines": 2349,
+        "candidate_lines": 2719
+      },
+      "app/lib/providers/device_provider.dart": {
+        "blob": "bf1cccfc97fc9d5d44375d10ab5ef3d72782244c",
+        "base_lines": 1734,
+        "candidate_lines": 2118
+      },
+      "app/lib/providers/sync_provider.dart": {
+        "blob": "9a913bbe562f7f4fdde0b9e3f72b817a5a11e6ce",
+        "base_lines": 1435,
+        "candidate_lines": 1900
+      },
+      "app/lib/services/capture/capture_controller.dart": {
+        "blob": "54b0df7f4893e91f4152b01cbb6b95e2b743b1de",
+        "base_lines": 5190,
+        "candidate_lines": 5341
+      },
+      "app/lib/services/capture/capture_coordinator.dart": {
+        "blob": "e23eba2ea8269f6a5d2dc0b8a3eda99d39184667",
+        "base_lines": 3024,
+        "candidate_lines": 3361
+      },
+      "app/lib/services/devices/connectors/limitless_connection.dart": {
+        "blob": "6952c2a04e0fe4f6699f2eff802c9c5aec473bbc",
+        "base_lines": 2234,
+        "candidate_lines": 2296
+      },
+      "app/lib/services/devices/connectors/omi_connection.dart": {
+        "blob": "19d3094e253a1eeb8e812265a1718787f0b5761b",
+        "base_lines": 1544,
+        "candidate_lines": 1730
+      },
+      "app/lib/services/wals/local_wal_sync.dart": {
+        "blob": "efd622b33c3f30aebcc474783cfb06901690e4bd",
+        "base_lines": 2714,
+        "candidate_lines": 4821
+      },
+      "app/lib/services/wals/pendant_ring_custody.dart": {
+        "blob": "1aeb296688ec874cee17cb942a53fda59b23b436",
+        "base_lines": 950,
+        "candidate_lines": 1754
+      },
+      "app/lib/services/wals/ring_storage_sync.dart": {
+        "blob": "79b97608cbe8e237ab84de4ed795e773f8fd13a5",
+        "base_lines": 1162,
+        "candidate_lines": 1945
+      },
+      "app/lib/services/wals/wal.dart": {
+        "blob": "b0b2f2610e1ba1169a35d10347c1ea4fb1b30f05",
+        "base_lines": 1159,
+        "candidate_lines": 1571
+      },
+      "app/lib/utils/analytics/analytics_manager.dart": {
+        "blob": "127e8d309f6a142c1e090df576e15d6affc9af33",
+        "base_lines": 3146,
+        "candidate_lines": 3227
+      },
+      "app/lib/widgets/conversation_bottom_bar.dart": {
+        "blob": "9e082370bcc0341d6e1cc065d0b277f30c2bf446",
+        "base_lines": 1489,
+        "candidate_lines": 2147
+      },
+      "app/lib/widgets/transcript.dart": {
+        "blob": "382cc0c1ad19b38b48e509d84412cddf60dba966",
+        "base_lines": 1583,
+        "candidate_lines": 1725
+      },
+      "desktop/macos/Desktop/Sources/AnalyticsManager.swift": {
+        "blob": "15ca11d8a530b3d09444c422eea737d6419671f0",
+        "base_lines": 1704,
+        "candidate_lines": 1722
+      },
+      "desktop/macos/Desktop/Sources/MainWindow/Pages/AppsPage.swift": {
+        "blob": "a55513bb571ae6e13cbd6b6fe7e4dfe38cdfc5bd",
+        "base_lines": 3759,
+        "candidate_lines": 3762
       }
     }
   },
