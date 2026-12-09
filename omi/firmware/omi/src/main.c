@@ -25,6 +25,7 @@
 #endif
 
 #include "boot_telemetry.h"
+#include "dock_wake.h"
 #include "imu.h"
 #include "lib/core/sd_card.h"
 #include "rtc.h"
@@ -43,12 +44,12 @@ bool is_charging = false;
 bool is_off = false;
 bool blink_toggle = false;
 
-static void codec_handler(uint8_t *data, size_t len)
+static void codec_handler(uint8_t *data, size_t len, uint32_t frame)
 {
 #ifdef CONFIG_OMI_ENABLE_MONITOR
     monitor_inc_broadcast_audio();
 #endif
-    int err = broadcast_audio_packets(data, len);
+    int err = broadcast_audio_packets(data, len, frame);
     if (err) {
 #ifdef CONFIG_OMI_ENABLE_MONITOR
         monitor_inc_broadcast_audio_failed();
@@ -56,7 +57,7 @@ static void codec_handler(uint8_t *data, size_t len)
     }
 }
 
-static void mic_handler(int16_t *buffer)
+static void mic_handler(int16_t *buffer, uint32_t frame)
 {
     if (app_settings_is_recording_paused()) {
         return;
@@ -69,7 +70,7 @@ static void mic_handler(int16_t *buffer)
 
     // Hardware AAD (T5838) is handled inside mic.c; the mic callback only
     // forwards audio to the codec here.
-    int err = codec_receive_pcm(buffer, MIC_BUFFER_SAMPLES);
+    int err = codec_receive_pcm(buffer, frame);
     if (err) {
         LOG_ERR("Failed to process PCM data: %d", err);
     }
@@ -162,6 +163,12 @@ int main(void)
     ret = watchdog_init();
     if (ret) {
         LOG_WRN("Watchdog init failed (err %d), continuing without watchdog", ret);
+    }
+
+    /* Handle a VIN-only System OFF wake before recovery, settings, haptic or
+     * deferred devices. Returns false on normal boot or button promotion. */
+    if (dock_wake_handle_boot()) {
+        return 0;
     }
 
     /* Decide from validated RAM first. Only cold/invalid RAM (or an interrupted

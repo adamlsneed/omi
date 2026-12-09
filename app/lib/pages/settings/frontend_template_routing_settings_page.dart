@@ -7,6 +7,7 @@ import 'package:omi/pages/apps/widgets/capability_apps_page.dart';
 import 'package:omi/providers/app_provider.dart';
 import 'package:omi/services/frontend_template_router.dart';
 import 'package:omi/utils/l10n_extensions.dart';
+import 'package:omi/ui/omi_tokens.dart';
 import 'package:omi/utils/other/temp.dart';
 
 class FrontendTemplateRoutingSettingsPage extends StatefulWidget {
@@ -75,7 +76,7 @@ class _FrontendTemplateRoutingSettingsPageState extends State<FrontendTemplateRo
   }) async {
     final selected = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: const Color(0xFF1C1C1E),
+      backgroundColor: OmiColors.surface1,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (sheetContext) {
         return SafeArea(
@@ -83,15 +84,15 @@ class _FrontendTemplateRoutingSettingsPageState extends State<FrontendTemplateRo
             shrinkWrap: true,
             children: [
               ListTile(
-                title: Text(context.l10n.templateRoutingTemplateNone, style: const TextStyle(color: Colors.white)),
-                trailing: currentAppId.trim().isEmpty ? const Icon(Icons.check, color: Colors.white) : null,
+                title: Text(context.l10n.templateRoutingTemplateNone, style: TextStyle(color: OmiColors.textPrimary)),
+                trailing: currentAppId.trim().isEmpty ? Icon(Icons.check, color: OmiColors.textPrimary) : null,
                 onTap: () => Navigator.pop(sheetContext, ''),
               ),
-              const Divider(height: 1, color: Color(0xFF3C3C43)),
+              Divider(height: 1, color: OmiColors.border),
               ...apps.map(
                 (app) => ListTile(
-                  title: Text(app.name, style: const TextStyle(color: Colors.white)),
-                  trailing: app.id == currentAppId ? const Icon(Icons.check, color: Colors.white) : null,
+                  title: Text(app.name, style: TextStyle(color: OmiColors.textPrimary)),
+                  trailing: app.id == currentAppId ? Icon(Icons.check, color: OmiColors.textPrimary) : null,
                   onTap: () => Navigator.pop(sheetContext, app.id),
                 ),
               ),
@@ -172,12 +173,12 @@ class _FrontendTemplateRoutingSettingsPageState extends State<FrontendTemplateRo
 
   Widget _section({required List<Widget> children}) {
     return Container(
-      decoration: BoxDecoration(color: const Color(0xFF1C1C1E), borderRadius: BorderRadius.circular(20)),
+      decoration: BoxDecoration(color: OmiColors.surface1, borderRadius: BorderRadius.circular(20)),
       child: Column(children: children),
     );
   }
 
-  Widget _divider() => const Divider(height: 1, color: Color(0xFF3C3C43));
+  Widget _divider() => Divider(height: 1, color: OmiColors.border);
 
   Widget _timeField({required String label, required TextEditingController controller}) {
     return Padding(
@@ -187,7 +188,7 @@ class _FrontendTemplateRoutingSettingsPageState extends State<FrontendTemplateRo
           Expanded(
             child: Text(
               label,
-              style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w400),
+              style: TextStyle(color: OmiColors.textPrimary, fontSize: 17, fontWeight: FontWeight.w400),
             ),
           ),
           SizedBox(
@@ -196,10 +197,10 @@ class _FrontendTemplateRoutingSettingsPageState extends State<FrontendTemplateRo
               controller: controller,
               textAlign: TextAlign.center,
               keyboardType: TextInputType.datetime,
-              style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w500),
+              style: TextStyle(color: OmiColors.textPrimary, fontSize: 16, fontWeight: FontWeight.w500),
               decoration: InputDecoration(
                 filled: true,
-                fillColor: const Color(0xFF2A2A2E),
+                fillColor: OmiColors.surface2,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               ),
@@ -225,7 +226,7 @@ class _FrontendTemplateRoutingSettingsPageState extends State<FrontendTemplateRo
             Expanded(
               child: Text(
                 label,
-                style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w400),
+                style: TextStyle(color: OmiColors.textPrimary, fontSize: 17, fontWeight: FontWeight.w400),
               ),
             ),
             Flexible(
@@ -233,11 +234,11 @@ class _FrontendTemplateRoutingSettingsPageState extends State<FrontendTemplateRo
                 _appLabel(selectedAppId, apps),
                 textAlign: TextAlign.right,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Color(0xFF8E8E93), fontSize: 16),
+                style: TextStyle(color: OmiColors.textTertiary, fontSize: 16),
               ),
             ),
             const SizedBox(width: 6),
-            const Icon(Icons.chevron_right, color: Color(0xFF8E8E93), size: 20),
+            Icon(Icons.chevron_right, color: OmiColors.textTertiary, size: 20),
           ],
         ),
       ),
@@ -252,7 +253,7 @@ class _FrontendTemplateRoutingSettingsPageState extends State<FrontendTemplateRo
         children: [
           Text(
             label,
-            style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w500),
+            style: TextStyle(color: OmiColors.textPrimary, fontSize: 17, fontWeight: FontWeight.w500),
           ),
           const SizedBox(height: 10),
           TextField(
@@ -260,13 +261,13 @@ class _FrontendTemplateRoutingSettingsPageState extends State<FrontendTemplateRo
             minLines: 5,
             maxLines: 9,
             maxLength: 4000,
-            style: const TextStyle(color: Colors.white, fontSize: 15, height: 1.4),
+            style: TextStyle(color: OmiColors.textPrimary, fontSize: 15, height: 1.4),
             decoration: InputDecoration(
               filled: true,
-              fillColor: const Color(0xFF2A2A2E),
+              fillColor: OmiColors.surface2,
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
               contentPadding: const EdgeInsets.all(14),
-              counterStyle: const TextStyle(color: Color(0xFF8E8E93)),
+              counterStyle: TextStyle(color: OmiColors.textTertiary),
             ),
           ),
         ],
@@ -278,16 +279,16 @@ class _FrontendTemplateRoutingSettingsPageState extends State<FrontendTemplateRo
   Widget build(BuildContext context) {
     final summaryApps = _summaryApps(context.watch<AppProvider>());
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: OmiColors.surface0,
       appBar: AppBar(
         title: Text(
           context.l10n.templateRouting,
-          style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),
+          style: TextStyle(color: OmiColors.textPrimary, fontSize: 18, fontWeight: FontWeight.w600),
         ),
         centerTitle: true,
-        backgroundColor: Colors.black,
+        backgroundColor: OmiColors.surface0,
         elevation: 0,
-        iconTheme: const IconThemeData(color: Colors.white),
+        iconTheme: IconThemeData(color: OmiColors.textPrimary),
       ),
       body: SafeArea(
         child: ListView(
@@ -297,24 +298,24 @@ class _FrontendTemplateRoutingSettingsPageState extends State<FrontendTemplateRo
               children: [
                 SwitchListTile(
                   value: _config.enabled,
-                  activeThumbColor: Colors.black,
-                  activeTrackColor: Colors.white,
-                  inactiveThumbColor: const Color(0xFF8E8E93),
+                  activeThumbColor: OmiColors.onAccent,
+                  activeTrackColor: OmiColors.accent,
+                  inactiveThumbColor: OmiColors.textTertiary,
                   title: Text(
                     context.l10n.permissionEnabled,
-                    style: const TextStyle(color: Colors.white, fontSize: 17),
+                    style: TextStyle(color: OmiColors.textPrimary, fontSize: 17),
                   ),
                   onChanged: (value) => setState(() => _config = _config.copyWith(enabled: value)),
                 ),
                 _divider(),
                 SwitchListTile(
                   value: _config.autoRunOnOpen,
-                  activeThumbColor: Colors.black,
-                  activeTrackColor: Colors.white,
-                  inactiveThumbColor: const Color(0xFF8E8E93),
+                  activeThumbColor: OmiColors.onAccent,
+                  activeTrackColor: OmiColors.accent,
+                  inactiveThumbColor: OmiColors.textTertiary,
                   title: Text(
                     context.l10n.templateRoutingAutoRunOnOpen,
-                    style: const TextStyle(color: Colors.white, fontSize: 17),
+                    style: TextStyle(color: OmiColors.textPrimary, fontSize: 17),
                   ),
                   onChanged: (value) => setState(() => _config = _config.copyWith(autoRunOnOpen: value)),
                 ),
@@ -330,12 +331,12 @@ class _FrontendTemplateRoutingSettingsPageState extends State<FrontendTemplateRo
                       Expanded(
                         child: Text(
                           context.l10n.templateRoutingWorkDays,
-                          style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w400),
+                          style: TextStyle(color: OmiColors.textPrimary, fontSize: 17, fontWeight: FontWeight.w400),
                         ),
                       ),
                       Text(
                         context.l10n.templateRoutingWorkDaysMonFri,
-                        style: const TextStyle(color: Color(0xFF8E8E93), fontSize: 16),
+                        style: TextStyle(color: OmiColors.textTertiary, fontSize: 16),
                       ),
                     ],
                   ),
@@ -351,7 +352,7 @@ class _FrontendTemplateRoutingSettingsPageState extends State<FrontendTemplateRo
               padding: const EdgeInsets.only(left: 4, bottom: 8),
               child: Text(
                 context.l10n.templateRoutingBackendTemplateSection,
-                style: const TextStyle(color: Color(0xFF8E8E93), fontSize: 13, fontWeight: FontWeight.w600),
+                style: TextStyle(color: OmiColors.textTertiary, fontSize: 13, fontWeight: FontWeight.w600),
               ),
             ),
             _section(
@@ -373,9 +374,9 @@ class _FrontendTemplateRoutingSettingsPageState extends State<FrontendTemplateRo
                 ListTile(
                   title: Text(
                     context.l10n.templateRoutingManageApps,
-                    style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w500),
+                    style: TextStyle(color: OmiColors.textPrimary, fontSize: 16, fontWeight: FontWeight.w500),
                   ),
-                  trailing: const Icon(Icons.chevron_right, color: Colors.white, size: 20),
+                  trailing: Icon(Icons.chevron_right, color: OmiColors.textPrimary, size: 20),
                   onTap: _openSummaryApps,
                 ),
               ],
@@ -384,7 +385,7 @@ class _FrontendTemplateRoutingSettingsPageState extends State<FrontendTemplateRo
               padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
               child: Text(
                 context.l10n.templateRoutingTemplateHint,
-                style: const TextStyle(color: Color(0xFF8E8E93), fontSize: 13, height: 1.3),
+                style: TextStyle(color: OmiColors.textTertiary, fontSize: 13, height: 1.3),
               ),
             ),
             const SizedBox(height: 24),
@@ -397,16 +398,16 @@ class _FrontendTemplateRoutingSettingsPageState extends State<FrontendTemplateRo
             ),
             if (_error != null) ...[
               const SizedBox(height: 16),
-              Text(_error!, style: const TextStyle(color: Colors.redAccent, fontSize: 14)),
+              Text(_error!, style: TextStyle(color: OmiColors.danger, fontSize: 14)),
             ],
             const SizedBox(height: 24),
             ElevatedButton(
               onPressed: _saving ? null : _save,
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.white,
-                foregroundColor: Colors.black,
-                disabledBackgroundColor: const Color(0xFF3C3C43),
-                disabledForegroundColor: const Color(0xFF8E8E93),
+                backgroundColor: OmiColors.accent,
+                foregroundColor: OmiColors.onAccent,
+                disabledBackgroundColor: OmiColors.border,
+                disabledForegroundColor: OmiColors.textTertiary,
                 padding: const EdgeInsets.symmetric(vertical: 15),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),

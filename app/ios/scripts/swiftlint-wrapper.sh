@@ -16,7 +16,12 @@ case "${1:-}" in
     trap 'rm -rf "$TEMP_DIR"' EXIT
     python3 "$SCRIPT_DIR/prepare-swiftlint-baseline.py" "$IOS_DIR/.swiftlint-baseline.json" "$IOS_DIR" "$TEMP_DIR/baseline.json"
     cd "$IOS_DIR"
-    "$BINARY" lint --strict --config "$IOS_DIR/.swiftlint.yml" --baseline "$TEMP_DIR/baseline.json" "$@"
+    cache_args=()
+    if [[ -n "${SWIFTLINT_LINT_CACHE_DIR:-}" ]]; then
+      mkdir -p "$SWIFTLINT_LINT_CACHE_DIR/ios"
+      cache_args=(--cache-path "$SWIFTLINT_LINT_CACHE_DIR/ios")
+    fi
+    "$BINARY" lint --strict --config "$IOS_DIR/.swiftlint.yml" --baseline "$TEMP_DIR/baseline.json" "${cache_args[@]}" "$@"
     ;;
   bootstrap) ;;
   *) echo "usage: $0 {bootstrap|lint}" >&2; exit 2 ;;

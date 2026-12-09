@@ -32,6 +32,22 @@ fork implementation merely for its symbol names. Never resolve conflicts by
 blanket-taking a version that restores an all-ring request or weakens the safety
 assertions.
 
+## Where the code stands (December 8 upstream sync)
+
+Upstream now reads custody firmware (a ring id plus the app-ack reclaim
+capability) in its own bounded windows of `ringReadWindowRecords`. Firmware
+without phone-owned reclaim, including CV1 3.0.24 (caps 0, no ring id), still
+got one unbounded read upstream. The fork's `_drainAnonymousWindows` in
+`app/lib/services/wals/ring_storage_sync.dart` reads that snapshot in the same
+bounded windows: each window must prove its READ_BEGIN start, flush durably and
+take an anonymous ADVANCE, and only a fresh INFO reporting the read pointer at
+exactly the acknowledged position authorizes the next window. 3.0.20/3.0.21
+legacy framing keeps the single read. Upstream's
+`app/test/unit/ring_windowed_sync_test.dart` pins the single caps-0 read, so that one
+expectation carries a fork comment; its fakes and those of other upstream ring
+suites must move INFO's read pointer on a successful ADVANCE, as the pendant
+does.
+
 ## Required regression verification
 
 In the hermetic Flutter configuration, before applying device signing inputs:

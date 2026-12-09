@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:omi/backend/http/api_fallback.dart';
 import 'package:omi/backend/preferences.dart';
 import 'package:omi/env/env.dart';
+import 'package:omi/utils/device.dart';
 import 'package:omi/utils/platform/platform_service.dart';
 
 class IntercomManager {
@@ -117,7 +118,7 @@ class IntercomManager {
     return _run(() async {
       if (device == 'Omi DevKit 2') {
         return await _intercom.displayArticle('10003257-how-to-charge-devkit2');
-      } else if (device == 'Omi') {
+      } else if (DeviceUtils.isDefaultOmiName(device)) {
         return await _intercom.displayArticle('12123047-how-to-charge-omi');
       } else {
         return await _intercom.displayArticle('9907475-how-to-charge-the-device');

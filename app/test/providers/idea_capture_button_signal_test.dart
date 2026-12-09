@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -65,10 +66,12 @@ void main() {
 
   test('hold signals drive idea capture while Omi button actions are disabled', () async {
     var processCalls = 0;
+    final processing = Completer<void>();
     final provider = CaptureProvider(
       speakerHaptic: (_, __) async => true,
       processInProgressConversation: () async {
         processCalls++;
+        if (!processing.isCompleted) processing.complete();
         return null;
       },
     );
@@ -80,11 +83,44 @@ void main() {
     expect(provider.isIdeaCaptureActive, isTrue);
 
     provider.handleButtonPacketForTesting('test-id', [7, 0, 0, 0]);
+    await processing.future.timeout(const Duration(seconds: 4));
     await pumpEventQueue();
     expect(provider.isIdeaCaptureActive, isFalse);
     expect(processCalls, 1, reason: 'leaving idea capture force-processes the captured window');
 
     provider.dispose();
+  });
+
+  test('idea End is admitted before the exit haptic can block', () async {
+    final processed = Completer<void>();
+    final exitHaptic = Completer<bool>();
+    final hapticStarted = Completer<void>();
+    var calls = 0;
+    final provider = CaptureProvider(
+      speakerHaptic: (_, pattern) {
+        if (pattern != 1) return Future.value(true);
+        hapticStarted.complete();
+        return exitHaptic.future;
+      },
+      processInProgressConversation: () async {
+        calls++;
+        if (!processed.isCompleted) processed.complete();
+        return null;
+      },
+    );
+    addTearDown(() {
+      if (!exitHaptic.isCompleted) exitHaptic.complete(true);
+      provider.dispose();
+    });
+    provider.updateRecordingDevice(BtDevice(name: 'Omi', id: 'test-id', type: DeviceType.omi, rssi: -40));
+    provider.handleButtonPacketForTesting('test-id', [6, 0, 0, 0]);
+    await pumpEventQueue();
+    provider.handleButtonPacketForTesting('test-id', [7, 0, 0, 0]);
+    await processed.future.timeout(const Duration(seconds: 4));
+    await hapticStarted.future.timeout(const Duration(seconds: 4));
+    expect(calls, 1);
+    expect(exitHaptic.isCompleted, isFalse);
+    exitHaptic.complete(true);
   });
 
   test('firmware double-tap pause stays off while the app ignores button actions', () {
@@ -100,5 +136,39 @@ void main() {
     prefs.omiButtonActionsEnabled = true;
     prefs.doubleTapAction = 0;
     expect(firmwareDoubleTapPauseEnabled(prefs), isFalse);
+  });
+  test('an exit haptic spanning a replacement cannot process the replacement recording', () async {
+    final haptic = Completer<void>();
+    final release = Completer<bool>();
+    final processed = Completer<void>();
+    final seen = <int>[];
+    late CaptureProvider provider;
+    provider = CaptureProvider(speakerHaptic: (_, level) {
+      if (level != 1) return Future.value(true);
+      haptic.complete();
+      return release.future;
+    }, processInProgressConversation: () async {
+      seen.add(provider.systemSurfaceConversationRevision);
+      if (!processed.isCompleted) processed.complete();
+      return null;
+    });
+    addTearDown(() async {
+      if (!release.isCompleted) release.complete(true);
+      await pumpEventQueue();
+      provider.dispose();
+    });
+    provider.updateRecordingDevice(BtDevice(name: 'Omi', id: 'test-id', type: DeviceType.omi, rssi: -40));
+    provider.handleButtonPacketForTesting('test-id', [6, 0, 0, 0]);
+    await pumpEventQueue();
+    expect(provider.isIdeaCaptureActive, isTrue);
+    provider.handleButtonPacketForTesting('test-id', [7, 0, 0, 0]);
+    await haptic.future.timeout(const Duration(seconds: 4));
+    provider.startNewOfflineRecording();
+    final replacement = provider.systemSurfaceConversationRevision;
+    release.complete(true);
+    await processed.future.timeout(const Duration(seconds: 4));
+    await pumpEventQueue();
+    expect(seen, hasLength(1));
+    expect(seen.single, lessThan(replacement));
   });
 }

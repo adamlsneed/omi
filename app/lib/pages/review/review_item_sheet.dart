@@ -324,7 +324,9 @@ class _TranscriptLineView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final time = line.at == null ? null : OmiDateFormat.of(context).time(line.at!);
-    final label = line.isTarget ? context.l10n.reviewUnknownSpeaker : line.speakerLabel;
+    final label = line.isTarget
+        ? context.l10n.reviewUnknownSpeaker
+        : SpeakerNames.excerptLabel(isUser: false, speakerLabel: line.speakerLabel, l10n: context.l10n);
     return Container(
       margin: const EdgeInsets.only(bottom: OmiSpacing.xxs),
       padding: const EdgeInsets.symmetric(horizontal: OmiSpacing.sm, vertical: OmiSpacing.xs),
@@ -476,7 +478,8 @@ class _TaskDetailState extends State<_TaskDetail> {
                   Expanded(
                     child: Text(
                       [
-                        if (evidence.speakerLabel != null) evidence.speakerLabel!,
+                        if (evidence.speakerLabel != null)
+                          SpeakerNames.excerptLabel(isUser: false, speakerLabel: evidence.speakerLabel, l10n: l10n),
                         if (evidence.at != null) dates.time(evidence.at!),
                       ].join(' · '),
                       style: OmiType.footnote.copyWith(color: OmiColors.textSecondary),

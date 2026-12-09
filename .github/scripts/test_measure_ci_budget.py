@@ -4,7 +4,7 @@
 import unittest
 from datetime import datetime, timezone
 
-from measure_ci_budget import DAYS, Github, collect, summarize, upsert_issue
+from measure_ci_budget import DAYS, Github, collect, collect_main_pushes, markdown, summarize, upsert_issue
 
 
 class FakeGithub(Github):
@@ -68,6 +68,76 @@ class SamplerTests(unittest.TestCase):
         api = EmptyGithub()
         collect(api, budget, self.now)
         self.assertEqual(len(api.calls), DAYS * sum("pull_request" in wf["triggers"] for wf in budget["workflows"].values()))
+
+    def test_call_budget_covers_all_workflows_and_preserves_runtime_cap(self):
+        from measure_ci_budget import MAX_CALLS
+        from urllib.parse import parse_qs, urlsplit
+
+        class PopulatedGithub(FakeGithub):
+            def request(self, method, path, body=None):
+                self.calls.append((method, path, body))
+                if "/workflows/" in path:
+                    return {"total_count": 1, "workflow_runs": [{"id": len(self.calls)}]}
+                if "/jobs?" in path:
+                    return {"total_count": 1, "jobs": [{"conclusion": "success"}]}
+                return {"items": []}
+
+        def inventory(pr, main):
+            workflows = {f"pr{i}.yml": {"triggers": {"pull_request": {}}} for i in range(pr)}
+            workflows.update({f"push{i}.yml": {"triggers": {"push": {}}} for i in range(main)})
+            return {"workflows": workflows}
+
+        self.assertEqual(MAX_CALLS, 418)
+        for pr_count, main_count in [(25, 26), (25, 33), (24, 40)]:
+            with self.subTest(pr_count=pr_count, main_count=main_count):
+                api = PopulatedGithub()
+                budget = inventory(pr_count, main_count)
+                samples = collect(api, budget, self.now)
+                collect_main_pushes(api, budget, self.now)
+                upsert_issue(api, {"problems": ["force alert"]}, "fixture")
+                days = [(urlsplit(p).path, parse_qs(urlsplit(p).query)["created"][0])
+                        for _, p, _ in api.calls if "event=pull_request" in p]
+                self.assertEqual(len(set(days)), pr_count * DAYS)
+                self.assertEqual(len(samples), pr_count * DAYS)
+                self.assertEqual(len(api.calls), 2 * pr_count * DAYS + 2 * main_count + 2)
+                self.assertLessEqual(len(api.calls), MAX_CALLS)
+        api = PopulatedGithub()
+        with self.assertRaisesRegex(RuntimeError, "420 API calls"):
+            collect(api, inventory(25, 34), self.now)
+        self.assertEqual(api.calls, [])
+        limited = Github("fixture/repo", "unused")
+        limited.calls = MAX_CALLS
+        with self.assertRaisesRegex(RuntimeError, "cap 418 exceeded"):
+            limited.request("GET", "/never-sent")
+
+
+    def test_main_pushes_are_counted_and_reported(self):
+        budget = dict(self.budget, workflows={"checks.yml": {"triggers": {"pull_request": {}}}, "unit.yml": {"triggers": {"push": {}}}, "idle.yml": {"triggers": {"push": {}}}})
+
+        class MainGithub(FakeGithub):
+            def request(self, method, path, body=None):
+                self.calls.append((method, path, body))
+                if "/workflows/unit.yml/runs" in path:
+                    return {"total_count": 14, "workflow_runs": [{"id": 7}]}
+                if "/runs/7/jobs" in path:
+                    return {"jobs": [
+                        {"conclusion": "success", "started_at": "2026-09-28T00:00:00Z", "completed_at": "2026-09-28T00:06:00Z"},
+                        {"conclusion": "skipped", "started_at": None, "completed_at": None},
+                        {"conclusion": "success", "started_at": "2026-09-28T00:00:00Z", "completed_at": "2026-09-28T00:04:00Z"},
+                    ]}
+                return {"total_count": 0, "workflow_runs": []}
+
+        api = MainGithub()
+        rows = collect_main_pushes(api, budget, self.now)
+        self.assertEqual(rows, {"unit.yml": {"runs_per_week": 14, "sampled_run_job_minutes": 10.0, "projected_minutes_per_day": 20.0}})
+        list_calls = [path for _, path, _ in api.calls if "/runs?" in path]
+        self.assertEqual(len(list_calls), 2)
+        self.assertTrue(all("event=push" in path and "branch=main" in path for path in list_calls))
+        report = summarize(self.budget, [], self.now)
+        report["main_push"] = rows
+        body = markdown(report)
+        self.assertIn("Push to main (reported, not gated)", body)
+        self.assertIn("| unit.yml | 14 | 10.0 | 20.0 |", body)
 
 
 if __name__ == "__main__":

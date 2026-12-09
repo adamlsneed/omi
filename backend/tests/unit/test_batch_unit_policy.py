@@ -21,6 +21,7 @@ from config.policy import (
     kill_switch,
 )
 from config.policy.batch import COHORT_SALTS, LEGACY_CORRELATED_COHORTS, SNAPSHOT_ENV_KEYS
+from config.policy.guard import LIVE_OBSERVABILITY_ENV_KEYS, env_reads
 from config.policy.kill_switches import KILL_SWITCHES
 
 from database.batch_pipeline_intake import admit
@@ -97,6 +98,10 @@ def test_cohort_registry_and_live_switch_contract():
             'off'
             if key
             in {
+                'BATCH_ALLOWANCE_PARK_ENABLED',
+                'BATCH_ALLOWANCE_INTAKE_PARK_ENABLED',
+                'BATCH_ALLOWANCE_ROLLOVER_HOLD_ENABLED',
+                'BATCH_ALLOWANCE_LEGACY_PERIOD_ENABLED',
                 'BATCH_PIPELINE_SERVING_PROJECTION_SWEEP',
                 'BATCH_PIPELINE_PROJECTION_STRIPING_ENABLED',
                 'PROJECTION_DRAIN_CLAIM_AWARE',
@@ -113,6 +118,14 @@ def test_cohort_registry_and_live_switch_contract():
     assert kill_switch(
         'BATCH_PIPELINE_LEADER_LEASE_ENABLED', flags={'BATCH_PIPELINE_LEADER_LEASE_ENABLED': 'unexpected'}
     )
+
+
+def test_default_off_switches_stay_off_in_serve_mode():
+    """The serve-mode parser must not turn an unset default-off lever on."""
+    for key, default in KILL_SWITCHES.items():
+        if default:
+            continue
+        assert kill_switch(key, flags={'CAPTURE_COVERAGE_MODE': 'serve'}) is False, key
 
 
 @pytest.mark.parametrize(
@@ -227,46 +240,11 @@ def test_legacy_fallback_persists_across_stages(monkeypatch):
 def test_summary_obligation_uses_creation_policy_after_ramp(monkeypatch):
     from config.summary_guarantee import first_summary_pending
 
-    policy = resolve_stage_policy(
-        'owner',
-        'first_summary',
-        flags={'FIRST_SUMMARY_DEADLINE_ENABLED': 'true', 'FIRST_SUMMARY_DEADLINE_PERCENT': '0'},
-    )
+    policy = FirstSummaryPolicy(first_summary_enabled=False)
     row = {'uid': 'owner', 'first_summary_policy': policy.to_dict(), 'first_pending_at': 1}
-    monkeypatch.setenv('FIRST_SUMMARY_DEADLINE_ENABLED', 'true')
-    monkeypatch.setenv('FIRST_SUMMARY_DEADLINE_PERCENT', '100')
     assert not first_summary_pending(row)
     row['first_summary_policy'] = replace(policy, first_summary_enabled=True).to_dict()
-    monkeypatch.setenv('FIRST_SUMMARY_DEADLINE_PERCENT', '0')
     assert first_summary_pending(row)
-
-
-@pytest.fixture(scope='module')
-def policy_window_result():
-    from testing.pipeline_sim.sim import simulate
-    from testing.pipeline_sim.trace import GOLDEN_CONFIGS
-
-    return simulate(GOLDEN_CONFIGS['policy_window']())
-
-
-def test_policy_window_is_graded_under_the_creation_policy(policy_window_result):
-    from testing.pipeline_sim.scorer import score
-
-    result = policy_window_result
-    assert any(
-        record.summary_completed_at - record.summary_pending_at > 120
-        for record in result.records
-        if record.summary_completed_at
-    )
-    result.config.flags['FIRST_SUMMARY_DEADLINE_PERCENT'] = '100'
-    sample = score(result)
-    assert sample['first_summary_checked_conversations'] == 0
-    assert sample['first_summary_deadline_breaches'] == 0
-    # Counterfactual: today's contract would misgrade the same observations.
-    for record in result.records:
-        if record.first_summary_policy:
-            record.first_summary_policy = replace(record.first_summary_policy, first_summary_enabled=True)
-    assert score(result)['first_summary_deadline_breaches'] > 0
 
 
 @pytest.fixture
@@ -308,21 +286,12 @@ def test_existing_cohort_membership_stays_correlated():
             flags={
                 'BATCH_PIPELINE_ENABLED': 'true',
                 'BATCH_PIPELINE_PERCENT': '25',
-                'FIRST_SUMMARY_DEADLINE_ENABLED': 'true',
-                'FIRST_SUMMARY_DEADLINE_PERCENT': '25',
                 'TRANSCRIPTION_FINAL_PASS_DIARIZER': 'pyannote_shadow',
                 'TRANSCRIPTION_FINAL_PASS_PERCENT': '25',
             },
         )
-        assert (
-            policy.batch_enabled
-            == resolve_stage_policy(
-                uid,
-                'first_summary',
-                flags={'FIRST_SUMMARY_DEADLINE_ENABLED': 'true', 'FIRST_SUMMARY_DEADLINE_PERCENT': '25'},
-            ).first_summary_enabled
-            == policy.final_pass_enabled
-        )
+        assert policy.batch_enabled == policy.final_pass_enabled
+        assert resolve_stage_policy(uid, 'first_summary', flags={}).first_summary_enabled
 
 
 @pytest.fixture
@@ -509,8 +478,8 @@ def test_getter_guard_covers_new_directories_and_import_aliases():
     )
 
 
-@pytest.mark.parametrize('key', sorted(SNAPSHOT_ENV_KEYS | KILL_SWITCHES.keys()))
-def test_guard_fails_owned_and_live_switch_reads_outside_policy(tmp_path, key):
+@pytest.mark.parametrize('key', sorted(SNAPSHOT_ENV_KEYS | KILL_SWITCHES.keys() | LIVE_OBSERVABILITY_ENV_KEYS))
+def test_guard_fails_owned_and_live_setting_reads_outside_policy(tmp_path, key):
     from config.policy.guard import scan
 
     path = tmp_path / 'backend/utils/new_stage.py'
@@ -552,10 +521,15 @@ def test_guard_ownership_matches_batch_resolver_inputs():
     # otherwise it could incorrectly become an advisory worker-key warning.
     keys = set()
     directory = ROOT / 'backend/config/policy'
+    live_keys = set()
     for filename in ('batch.py', 'stages.py'):
-        tree = ast.parse((directory / filename).read_text())
+        source = (directory / filename).read_text()
+        live_keys.update(key for key in env_reads(source) if isinstance(key, str) and key.startswith('BATCH_PIPELINE_'))
+        tree = ast.parse(source)
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 if node.value.startswith('BATCH_PIPELINE_') or node.value == 'BATCH_LIVE_STT_RETIRE_PERCENT':
                     keys.add(node.value)
-    assert keys == SNAPSHOT_ENV_KEYS
+    assert live_keys == LIVE_OBSERVABILITY_ENV_KEYS
+    assert live_keys.isdisjoint(SNAPSHOT_ENV_KEYS)
+    assert keys - live_keys == SNAPSHOT_ENV_KEYS

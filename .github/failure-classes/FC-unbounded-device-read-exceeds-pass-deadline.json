@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "id": "FC-unbounded-device-read-exceeds-pass-deadline",
+  "family": "work-bounded-resumable",
   "violated_contract": "A durable recording drain must make acknowledged forward progress when a device backlog exceeds one transfer deadline. Reading the entire legacy ring before reclaim let a continuously connected iPhone save only part of a full pendant buffer before the 30-minute timeout, leaving retries to reread already-saved audio.",
   "canonical_prevention": "Drain positive bounded windows to a finite backlog target; validate complete protocol records, durably flush and index each window before guarded ADVANCE, require confirmed forward progress, and distinguish window completion from whole-backlog completion. Retain account, connection, cancellation and modern custody fences; failures must never authorize skipping unproven records.",
   "canonical_prevention_artifact": [

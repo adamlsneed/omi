@@ -11,7 +11,7 @@ from __future__ import annotations
 import argparse
 import ast
 from collections import Counter
-from fork_sync_acceptance import accepted_entry
+from fork_sync_acceptance import accepted_entry, accepted_outline_speaker
 from pathlib import Path
 import re
 import subprocess
@@ -120,6 +120,27 @@ def findings(path: str, source: str) -> list[tuple[str, int]]:
                 return any(is_raw(child) for child in ast.iter_child_nodes(expression))
 
             def bind(target, value):
+                # Preserve independently tracked fields of a literal mapping.
+                # Whole-object display remains tainted, while a safe sibling
+                # field is not contaminated by a raw speaker in another slot.
+                if isinstance(target, (ast.Name, ast.Attribute)) and isinstance(value, ast.Dict):
+                    if all(isinstance(key, ast.Constant) and isinstance(key.value, str) for key in value.keys):
+                        target_slot = ast.unparse(target)
+                        for key, item in zip(value.keys, value.values):
+                            if is_raw(item):
+                                tainted_paths.add(f'{target_slot}[{key.value!r}]')
+                        return
+                # Copy known field provenance across an alias without promoting
+                # a tainted child into a tainted whole object. Unknown object
+                # taint remains conservative.
+                if isinstance(target, (ast.Name, ast.Attribute)) and isinstance(value, (ast.Name, ast.Attribute)):
+                    source_slot = ast.unparse(value)
+                    children = [path for path in tainted_paths
+                                if path.startswith(source_slot + '[') or path.startswith(source_slot + '.')]
+                    if children and not is_raw(value, ignore_slots=True):
+                        target_slot = ast.unparse(target)
+                        tainted_paths.update(target_slot + child[len(source_slot):] for child in children)
+                        return
                 if isinstance(target, ast.Name):
                     if is_raw(value):
                         tainted.add(target.id)
@@ -232,11 +253,12 @@ def findings(path: str, source: str) -> list[tuple[str, int]]:
     return []
 
 
-def regressions(path: str, before: str, after: str) -> list[int]:
+def regressions(path: str, before: str, after: str, *, snapshot: dict | None = None) -> list[int]:
     old = Counter(fingerprint for fingerprint, _ in findings(path, before))
     approved = Counter(
         ast.dump(ast.parse(expression, mode="eval").body, include_attributes=False)
-        for expression in accepted_entry("speaker", path, after.encode()).get("expressions", [])
+        for expression in (accepted_entry("speaker", path, after.encode()).get("expressions", [])
+                           + (snapshot or {}).get("expressions", []))
     )
     lines = []
     for fingerprint, line in findings(path, after):
@@ -263,7 +285,8 @@ def _main_ratchet(argv: list[str] | None = None) -> int:
         result = subprocess.run(['git', 'show', f'{args.base}:{path}'], text=True, capture_output=True)
         failures.extend(
             f'{path}:{line}: raw speaker interpolation; use display_participants / SpeakerNames'
-            for line in regressions(path, result.stdout if result.returncode == 0 else '', file.read_bytes().decode('utf-8'))
+            for line in regressions(path, result.stdout if result.returncode == 0 else '', file.read_bytes().decode('utf-8'),
+                                    snapshot=accepted_outline_speaker(Path.cwd(), path, file.read_bytes(), args.base))
         )
     print('\n'.join(failures) if failures else 'OK: no new raw speaker interpolation')
     return int(bool(failures))

@@ -17,6 +17,8 @@ from utils.stt.transcript_admission import AdmissionState, admit_segments, filte
 def clean_env(monkeypatch):
     for suffix in ('', '_SERVE_PERCENT', '_SERVE_UID_SHA256S'):
         monkeypatch.delenv(FLAG + suffix, raising=False)
+    # Stage 1 of the 2026-11-28 retirement: an unset mode is off now, so bind the shadow under test.
+    monkeypatch.setenv(FLAG, 'shadow')
 
 
 def raw(text):
@@ -150,6 +152,8 @@ def test_repeated_foreign_sentence_across_live_batches_has_bounded_state(monkeyp
 
 def test_repetition_does_not_cross_distinct_speech_or_time_reset(monkeypatch):
     monkeypatch.setenv(FLAG, 'serve')
+    # Media-noise rules alone: with CONVERSATIONS_V3_QUALITY_GUARDS on, a 3-word ASCII sentence starts its own run.
+    monkeypatch.setenv('CONVERSATIONS_V3_QUALITY_GUARDS', 'off')
     state = AdmissionState()
     for n in range(2):
         segment = dict(raw('这是合成的句子。'), id=f'synthetic-{n}', start=n * 5, end=(n + 1) * 5)

@@ -6,6 +6,7 @@ import io
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 from contextlib import redirect_stdout
 from types import SimpleNamespace
@@ -219,19 +220,8 @@ class TestNewestBuiltSha(unittest.TestCase):
         build["distribution_evidence"]["source_sha"] = "7" * 40
         self.assertIsNone(mod.newest_built_sha([build]))
 
-    def test_last_built_sha_adapts_codemagic_build_detail(self):
-        build_id = "build-1"
-        detail = {
-            "build": {
-                "status": "finished",
-                "commit": {"hash": IOS_SHA},
-                "buildActions": [{"type": "publishing", "status": "success"}],
-            }
-        }
-        with patch.object(mod, "_api_get", side_effect=[{"builds": [{"_id": build_id}]}, detail]):
-            self.assertEqual(mod.last_built_sha("app", "android-internal-auto", "token", platform="android"), IOS_SHA)
 
-    def test_last_built_sha_does_not_adapt_failed_ios_store_task(self):
+    def test_last_built_does_not_adapt_failed_ios_store_task(self):
         detail = {
             "build": {
                 "status": "finished",
@@ -241,7 +231,7 @@ class TestNewestBuiltSha(unittest.TestCase):
             }
         }
         with patch.object(mod, "_api_get", side_effect=[{"builds": [{"_id": "build-1"}]}, detail]):
-            self.assertIsNone(mod.last_built_sha("app", "ios-internal-auto", "token", platform="ios"))
+            self.assertIsNone(mod.last_built("app", "ios-internal-auto", "token", platform="ios"))
 
     def test_malformed_ios_store_task_does_not_block_android_baseline(self):
         detail = {
@@ -262,9 +252,9 @@ class TestNewestBuiltSha(unittest.TestCase):
                 detail,
             ],
         ):
-            self.assertIsNone(mod.last_built_sha("app", "ios-internal-auto", "token", platform="ios"))
+            self.assertIsNone(mod.last_built("app", "ios-internal-auto", "token", platform="ios"))
             self.assertEqual(
-                mod.last_built_sha("app", "android-internal-auto", "token", platform="android"),
+                mod.build_sha(mod.last_built("app", "android-internal-auto", "token", platform="android")),
                 ANDROID_SHA,
             )
 
@@ -331,35 +321,77 @@ class TestSourceIdentity(unittest.TestCase):
         dispatch.assert_not_called()
 
 
-class TestHeldChangesReminder(unittest.TestCase):
-    def _schedule_dry_run(self):
-        with patch.dict(mod.os.environ, {"CODEMAGIC_API_TOKEN": "secret"}), patch.object(
-            mod, "_api_get", return_value={"builds": []}
-        ), patch.object(
-            mod.subprocess, "run", return_value=SimpleNamespace(stdout="a" * 40 + "\n")
-        ):
-            with redirect_stdout(io.StringIO()) as captured:
-                rc = mod.main(
-                    ["--event", "schedule", "--app-id", "app", "--source-sha", "a" * 40, "--dry-run"]
-                )
-        self.assertEqual(rc, 0)
-        return captured.getvalue()
 
-    def test_no_held_line_while_the_mode_is_off(self):
-        # With held-changes mode off (Play auto-sends changes for review) a
-        # settled Android publish is tester-visible distribution, so scheduled
-        # runs stay silent about held changes.
-        with patch.object(mod, "ANDROID_HELD_CHANGES_MODE", False):
-            self.assertNotIn("held-changes-mode", self._schedule_dry_run())
 
-    def test_a_schedule_run_names_the_held_android_distribution(self):
-        # Held-changes mode is on since 2026-10-28: a settled Android publish
-        # is not tester-visible distribution, so every scheduled run must say
-        # so instead of stalling silently on an advanced baseline. No patch:
-        # this pins the shipped default.
-        captured = self._schedule_dry_run()
-        self.assertIn("android_distribution=held-changes-mode", captured)
-        self.assertIn("Send for review", captured)
+class TestProviderRouting(unittest.TestCase):
+    def setUp(self):
+        self.env = patch.dict(
+            mod.os.environ,
+            {"CODEMAGIC_API_TOKEN": "cm-token", "GITHUB_TOKEN": "gh-token", "ANDROID_INTERNAL_BUILD_DIRECT_GHA": "false"},
+        )
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        checkout = patch.object(mod.subprocess, "run", return_value=SimpleNamespace(stdout=ANDROID_SHA + "\n"))
+        checkout.start()
+        self.addCleanup(checkout.stop)
+
+    def _main(self, event):
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(mod.main(["--event", event, "--app-id", "app", "--source-sha", ANDROID_SHA]), 0)
+        return output.getvalue()
+
+    def test_default_manual_routes_both_platforms_to_codemagic(self):
+        for toggle in (None, "false", "TRUE"):
+            with self.subTest(toggle=toggle):
+                if toggle is None:
+                    mod.os.environ.pop("ANDROID_INTERNAL_BUILD_DIRECT_GHA")
+                else:
+                    mod.os.environ["ANDROID_INTERNAL_BUILD_DIRECT_GHA"] = toggle
+                with patch.object(mod, "dispatch", return_value="cm-run") as cm, patch.object(
+                    mod, "dispatch_github_android"
+                ) as gh:
+                    self._main("workflow_dispatch")
+                self.assertEqual([item.args[1] for item in cm.call_args_list], ["ios-internal-auto", "android-internal-auto"])
+                gh.assert_not_called()
+
+    def test_opt_in_manual_routes_only_android_to_github(self):
+        mod.os.environ["ANDROID_INTERNAL_BUILD_DIRECT_GHA"] = "true"
+        with patch.object(mod, "dispatch", return_value="cm-run") as cm, patch.object(
+            mod, "dispatch_github_android", return_value=123
+        ) as gh:
+            output = self._main("workflow_dispatch")
+        cm.assert_called_once_with("app", "ios-internal-auto", "cm-token", "main", ANDROID_SHA)
+        gh.assert_called_once_with("gh-token", "main", ANDROID_SHA)
+        self.assertIn("run_id=123", output)
+
+    def test_schedule_uses_the_github_receipt_to_skip_the_built_source(self):
+        mod.os.environ["ANDROID_INTERNAL_BUILD_DIRECT_GHA"] = "true"
+        with patch.object(mod, "last_built", return_value=built("x")) as cm, patch.object(
+            mod, "last_github_android_build", return_value=(ANDROID_SHA, "held")
+        ) as gh, patch.object(mod, "app_commits_since", return_value=[]) as pending, patch.object(
+            mod, "dispatch_github_android"
+        ) as dispatch:
+            output = self._main("schedule")
+        cm.assert_called_once_with("app", "ios-internal-auto", "cm-token", platform="ios")
+        gh.assert_called_once_with("gh-token")
+        self.assertEqual([item.args[0] for item in pending.call_args_list], [IOS_SHA, ANDROID_SHA])
+        dispatch.assert_not_called()
+        self.assertIn("dispatch=False", output)
+        self.assertIn("held-changes-mode", output)
+
+    def test_schedule_dispatches_android_only_when_it_has_no_receipt_yet(self):
+        mod.os.environ["ANDROID_INTERNAL_BUILD_DIRECT_GHA"] = "true"
+        with patch.object(mod, "last_built", return_value=built("x")) as cm, patch.object(
+            mod, "last_github_android_build", return_value=(None, None)
+        ), patch.object(mod, "app_commits_since", side_effect=[[], ["HEAD"]]), patch.object(
+            mod, "dispatch", return_value="cm-run"
+        ) as cm_dispatch, patch.object(mod, "dispatch_github_android", return_value=None) as gh_dispatch:
+            self._main("schedule")
+        cm.assert_called_once_with("app", "ios-internal-auto", "cm-token", platform="ios")
+        cm_dispatch.assert_not_called()
+        gh_dispatch.assert_called_once_with("gh-token", "main", ANDROID_SHA)
+
+
 
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]

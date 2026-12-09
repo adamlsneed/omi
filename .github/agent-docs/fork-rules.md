@@ -60,6 +60,12 @@ imported migration inventory when the fork base predates that
 schema; subsequent runs compare with the fork base. Fixtures retain the logging
 and missing-workflow rejection checks. This never enables a GitHub workflow.
 
+Backend unit planning resolves the integrated upstream commit in its full-history
+checkout and passes that commit and source HEAD to shallow test jobs. Each job
+validates both hashes, fetches only that commit and restores only workflow paths
+present in its tree. `scripts/fork/test_archived_workflow_restore.py` checks both
+consumers and failure cases using disposable Git repositories.
+
 The nightly calls backend test workflows even when their standalone Actions entry
 is disabled. Those jobs restore archived workflow definitions only inside the
 runner's disposable checkout, limited to definitions still present in the
@@ -88,3 +94,17 @@ in the same snapshot manifest. Acceptance requires the pinned registry blob and
 individual diagnostic text, and reports each as upstream-owned debt. Schema,
 source coverage, rendered documentation, overdue-review handling, and unlisted
 errors retain their existing rules. Editing registry bytes disables this acceptance.
+
+For the December 8 sync, Adam separately approved 48 exact backend line-count
+changes for base 8125373907a8ab7d68256dc648422f72cff45e97 and upstream
+1d68e5b33b2e270c85b1b0aa5d4cdb128f2a437d. The manifest pins each path, blob,
+and size endpoints. Other source, base or upstream revisions remain subject to
+the normal gate; this changes neither the backend mirror rule nor other checks.
+
+On December 9, 2026 Adam approved three further findings for that same sync, each
+pinned in the manifest: the five upstream pipeline-lab speaker expressions (path,
+blob and expression), the 17 upstream Firestore budget findings
+(`december_9_firestore`: base plus every site's blob), and the app/desktop
+oversized files at their final merged bytes (added to `december_8_line_count`).
+The outline speaker acceptance follows its pinned base, bytes and ancestry, so fix
+commits, the PR's synthetic merge and the main push qualify while later syncs do not.

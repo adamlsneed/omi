@@ -108,14 +108,18 @@ class ProductTelemetry {
     return attempt;
   }
 
-  void value(ProductValue kind, {ProductSurface surface = ProductSurface.unknown, RecordReference? objectId}) {
-    _send(
-      ProductValueEvent(
-        kind: ProductValueEventKind.values.byName(kind.name),
-        surface: ProductValueEventSurface.values.byName(surface.name),
-        objectId: objectId,
-      ),
-    );
+  void value(ProductValue kind,
+      {ProductSurface surface = ProductSurface.unknown,
+      RecordReference? objectId,
+      int? homePassageMs,
+      int? homePassageReadyMs}) {
+    _send(ProductValueEvent(
+      kind: ProductValueEventKind.values.byName(kind.name),
+      homePassageMs: homePassageMs,
+      homePassageReadyMs: homePassageReadyMs,
+      surface: ProductValueEventSurface.values.byName(surface.name),
+      objectId: objectId,
+    ));
   }
 }
 

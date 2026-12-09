@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "id": "FC-packaged-app-omits-generated-metadata",
+  "family": "derived-inventory",
   "violated_contract": "An app bundle containing platform-discovered features must include the generated metadata required to register those features; compiling their code alone does not make them available.",
   "canonical_prevention": "Run the canonical metadata exporter during bundle assembly before signing, validate the expected actions and entities in its output, and fail packaging when required metadata is missing.",
   "canonical_prevention_artifact": [

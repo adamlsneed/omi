@@ -2514,11 +2514,6 @@ class AuthService {
           }
         },
         prepareLocalStorageTransition: { previousOwner, _ in
-          // Drain owner-bound VM work before unlinking its database. Merely
-          // cancelling here is insufficient: gzip/upload continuations can
-          // otherwise keep an open handle and publish after local deletion.
-          await AgentVMService.shared.cancelForOwnerTransition()
-          await AgentSyncService.shared.stop(flushPendingChanges: false)
           await SiriIndexLifecycle.suspendForOwnerTransition()
           try await RewindStorage.shared.resetForOwnerTransition()
           try await RewindDatabase.shared.applyAcceptedAccountDeletionLocalDataPolicy(
@@ -2542,12 +2537,6 @@ class AuthService {
     CredentialHealthManager.shared.reset()
     APIKeyService.shared.clear()
     ChatDraftStore.shared.clearAll(ownerID: signingOutUserID)
-
-    // Stop background services that make API calls before clearing caches
-    Task {
-      await AgentSyncService.shared.stop()
-      FloatingBarUsageLimiter.shared.reset()
-    }
 
     // Stop trial polling and reset banner state for this user session
     if let state = AppState.current {

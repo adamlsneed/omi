@@ -1,0 +1,85 @@
+{{- include "workerd.validateErase" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "workerd.labels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "workerd.labels" . | nindent 8 }}
+        service_name: workerd
+    spec:
+      serviceAccountName: {{ .Release.Name }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 35
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      {{- if .Values.erase.enabled }}
+      volumes:
+        - name: erase-tls
+          secret:
+            secretName: {{ .Values.erase.tlsSecret | quote }}
+      {{- end }}
+      containers:
+        - name: workerd
+          image: {{ include "workerd.image" . | quote }}
+          securityContext:
+            {{- include "workerd.securityContext" . | nindent 12 }}
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ printf "%s-omi-workerd-runtime" .Values.environment }}
+                  key: DATABASE_URL
+            - name: ENCRYPTION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ printf "%s-omi-workerd-runtime" .Values.environment }}
+                  key: ENCRYPTION_SECRET
+            - {name: FIRESTORE_PROJECT, value: {{ include "workerd.project" . | quote }}}
+            - {name: OMI_ENV_STAGE, value: {{ .Values.environment | quote }}}
+            {{- with .Values.firestoreDatabaseId }}
+            {{- if ne $.Values.environment "prod" }}
+            {{- fail "firestoreDatabaseId selects a production database and is allowed only in prod" }}
+            {{- end }}
+            - {name: FIRESTORE_DATABASE_ID, value: {{ . | quote }}}
+            {{- end }}
+            - {name: WORKERS, value: {{ .Values.workers | quote }}}
+            - {name: SHUTDOWN_SECONDS, value: "25"}
+            {{- if .Values.erase.enabled }}
+            - {name: ERASE_PORT, value: "9443"}
+            - {name: ERASE_AUDIENCE, value: {{ .Values.erase.audience | quote }}}
+            - {name: ERASE_CALLER_SUBJECT, value: {{ .Values.erase.callerSubject | quote }}}
+            - {name: ERASE_TLS_CERT, value: /var/run/workerd-erase/tls.crt}
+            - {name: ERASE_TLS_KEY, value: /var/run/workerd-erase/tls.key}
+            - {name: ERASE_FIRESTORE_PROJECT, value: {{ include "workerd.project" . | quote }}}
+            - {name: ERASE_FIRESTORE_DATABASE, value: {{ .Values.firestoreDatabaseId | quote }}}
+          volumeMounts:
+            - {name: erase-tls, mountPath: /var/run/workerd-erase, readOnly: true}
+            {{- end }}
+
+          ports:
+            - {name: health, containerPort: 8080}
+            - {name: metrics, containerPort: 9090}
+            {{- if .Values.erase.enabled }}
+            - {name: erase, containerPort: 9443}
+            {{- end }}
+          startupProbe:
+            httpGet: {path: /ready, port: health}
+            periodSeconds: 5
+            failureThreshold: 12
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet: {path: /ready, port: health}
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: {path: /health, port: health}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}

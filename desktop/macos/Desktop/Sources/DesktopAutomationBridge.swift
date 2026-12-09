@@ -810,26 +810,7 @@ final class DesktopAutomationActionRegistry {
       return nil
     }
 
-    // idea-capture (fork): mirror the menu-bar "Capture Idea" command (finish this
-    // device's recording and file it under "Ideas"). Returns the resulting Ideas folder
-    // so a caller can verify the conversation was filed.
-    register(
-      name: "capture_idea",
-      effects: [.localState, .networkOrModel, .remoteWrite],
-      summary: "Finish the current recording and file it under the \"Ideas\" folder"
-    ) { _ in
-      guard let state = AppState.current else { return ["error": "no AppState"] }
-      await state.captureCurrentConversationAsIdea(notify: false)
-      let folderId = UserDefaults.standard.string(forKey: AppState.ideaFolderIdKey) ?? ""
-      var result = ["ideaFolderId": folderId]
-      if !folderId.isEmpty, let folders = try? await APIClient.shared.getFolders(),
-        let ideas = folders.first(where: { $0.id == folderId })
-      {
-        result["ideaFolderName"] = ideas.name
-        result["ideaFolderConversationCount"] = String(ideas.conversationCount)
-      }
-      return result
-    }
+    registerIdeaCaptureActions()
 
     // Posts a real keyDown+keyUp pair through the app's own event queue, so local
     // NSEvent monitors and SwiftUI key equivalents see it exactly like a physical
@@ -2686,11 +2667,13 @@ final class DesktopAutomationActionRegistry {
         return ["error": "missing 'id'"]
       }
       if let appState = await MainActor.run(body: { AppState.current }) {
-        guard await appState.deleteConversation(id) else {
-          throw APIError.invalidResponse
+        let outcome = await appState.deleteConversation(id)
+        guard outcome.succeeded else {
+          return ["error": outcome.message]
         }
       } else {
-        try await APIClient.shared.deleteConversation(id: id)
+        let outcome = try await APIClient.shared.deleteConversation(id: id)
+        guard outcome.succeeded else { return ["error": outcome.message] }
         NotificationCenter.default.post(
           name: .conversationDeleted,
           object: nil,
@@ -3118,7 +3101,7 @@ final class DesktopAutomationActionRegistry {
         switch error {
         case .noBrowserFound:
           classification = "no_browser"
-        case .notSignedIn:
+        case .notSignedIn, .savedSelectionNeedsGrant:
           classification = "not_signed_in"
         case .sessionExpired:
           classification = "session_expired"

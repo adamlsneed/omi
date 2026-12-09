@@ -24,11 +24,12 @@ final class OmiBatchAudioWriter: BaseBatchAudioWriter {
 
     init(
         defaults: UserDefaults = .standard,
+        freeSpace: ((URL) -> Int64)? = nil,
         decodeJSON: @escaping (Data) throws -> Any = { try JSONSerialization.jsonObject(with: $0) }
     ) {
         self.defaults = defaults
         self.decodeJSON = decodeJSON
-        super.init(tag: "BatchWriter", queueLabel: "com.omi.batchAudioWriter", recoveryPrefix: "audio_omibatch_")
+        super.init(tag: "BatchWriter", queueLabel: "com.omi.batchAudioWriter", recoveryPrefix: "audio_omibatch_", freeSpace: freeSpace)
     }
 
     // Policy state. `lastFrameMs` is queue-confined; the two flags below are only
