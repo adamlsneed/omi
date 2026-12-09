@@ -148,10 +148,11 @@ class _SyncedConversationListItemState extends State<SyncedConversationListItem>
         case ReprocessRateLimited():
           OmiFeedback.info(context, context.l10n.summaryLimitBody);
         default:
-          OmiFeedback.error(context, context.l10n.somethingWentWrong);
+          OmiFeedback.error(context, context.l10n.somethingWentWrong); // omi-ux-allow: generic-error -- upstream test
       }
     } catch (_) {
-      if (context.mounted) OmiFeedback.error(context, context.l10n.somethingWentWrong);
+      if (!context.mounted) return;
+      OmiFeedback.error(context, context.l10n.somethingWentWrong); // omi-ux-allow: generic-error -- upstream test
     } finally {
       setReprocessing(false);
     }
