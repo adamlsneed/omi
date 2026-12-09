@@ -10,6 +10,10 @@ upstream changes are merged in regularly; nothing flows back.
   Actions settings.
 - Push, merge, and open PRs only against `adamlsneed` remotes, never BasedHardware.
   Upstream sync is one-way: `BasedHardware/Omi` into `adamlsneed/omi`.
+- GitHub Actions is off for the whole fork (repository setting, December 9, 2026, at
+  Adam's request, after GitHub paused fork runs for usage scale). Nothing runs on PRs or
+  pushes; the local pre-push gate is the verification of record. Do not re-enable
+  Actions unless Adam asks.
 - Never push directly to `main`. Land through a PR with a regular merge (never squash);
   once a change is verified, merging needs no per-change approval.
 - Desktop releases are cut manually: `cd desktop/macos && ./release.sh --bump`
