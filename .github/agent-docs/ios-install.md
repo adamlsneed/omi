@@ -70,7 +70,7 @@ In the fresh configuration copy, sign only watchOS manually with the
 "Omi Watch Development" profile (`CODE_SIGN_STYLE[sdk=watchos*]=Manual`,
 `CODE_SIGN_IDENTITY[sdk=watchos*]=Apple Development`,
 `PROVISIONING_PROFILE_SPECIFIER[sdk=watchos*]`); its UUID, expiry and the last
-installed build number are in `~/dev/omi-local-config/README.md`. Set
+installed build number are in the README of `~/dev/omi-local-config/`. Set
 `FLUTTER_BUILD_NUMBER` and the Watch build number one above that, keep dated copies
 under `~/dev/omi-artifacts/<sync>/device-config-<n>`, and update the README.
 The companion can retain an older Watch binary when both bundles have the same
