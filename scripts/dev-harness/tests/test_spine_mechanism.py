@@ -624,3 +624,59 @@ def test_shared_scaffold_prefix_preserves_target_body_without_authorizing_implem
         checker.check(tmp_path)
     declaration.write_text(original_declaration)
     assert checker.check(tmp_path) == []
+
+
+def test_scope_rejects_binary_and_does_not_decode_unlisted_assets():
+    def read(path):
+        if path == "image.png":
+            raise AssertionError("unlisted assets must not be decoded")
+        raise UnicodeDecodeError("utf-8", b"\x89", 0, 1, "invalid")
+
+    paths = {"image.png", "declared.png", "app/test/spine/allowed.dart"}
+    policy = {"scaffolding": {"declared.png": ["0" * 64]}}
+    assert checker.outside_oracle_scope(paths, policy, set(), read) == ["declared.png", "image.png"]
+
+
+def test_introductions_consider_pending_merge_parent(tmp_path):
+    def git(*args):
+        return subprocess.check_output(['git', '-C', str(tmp_path), *args], text=True).strip()
+    git('init', '-q')
+    git('config', 'user.name', 'Fixture')
+    git('config', 'user.email', 'fixture@example.test')
+    (tmp_path / 'base').write_text('base')
+    git('add', '.')
+    git('commit', '-qm', 'base')
+    git('checkout', '-qb', 'incoming')
+    (tmp_path / 'revision').write_text('reviewed')
+    git('add', 'revision')
+    git('commit', '-qm', 'reviewed revision')
+    introduced = git('rev-parse', 'HEAD')
+    git('checkout', '-q', '-')
+    git('merge', '--no-commit', '--no-ff', 'incoming')
+    assert checker.introductions(tmp_path, 'revision') == [introduced]
+
+
+def test_pending_sync_inheritance_requires_exact_upstream_bytes(tmp_path):
+    def git(*args):
+        return subprocess.check_output(['git', '-C', str(tmp_path), *args], text=True).strip()
+    git('init', '-q')
+    git('config', 'user.name', 'Fixture')
+    git('config', 'user.email', 'fixture@example.test')
+    (tmp_path / 'common').write_text('common')
+    git('add', '.')
+    git('commit', '-qm', 'common')
+    git('checkout', '-qb', 'upstream')
+    (tmp_path / 'oracle').write_text('upstream')
+    git('add', '.')
+    git('commit', '-qm', 'upstream')
+    git('checkout', '-q', '-')
+    (tmp_path / 'fork').write_text('fork')
+    git('add', '.')
+    git('commit', '-qm', 'fork base')
+    base = git('rev-parse', 'HEAD')
+    git('merge', '--no-commit', '--no-ff', 'upstream')
+    assert checker.inherited_from_sync_merge(tmp_path, base, 'oracle')
+    (tmp_path / 'oracle').write_text('changed')
+    assert not checker.inherited_from_sync_merge(tmp_path, base, 'oracle')
+    (tmp_path / 'oracle').unlink()
+    assert not checker.inherited_from_sync_merge(tmp_path, base, 'oracle')

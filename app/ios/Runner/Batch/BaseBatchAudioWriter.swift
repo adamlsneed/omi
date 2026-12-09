@@ -194,6 +194,7 @@ class BaseBatchAudioWriter {
     private let tag: String
     private let recoveryPrefix: String
     private let writeData: (FileHandle, Data) throws -> Void
+    private let freeSpace: ((URL) -> Int64)?
 
     // Active-file state (only touched on `queue`).
     private var fileHandle: FileHandle?
@@ -216,12 +217,17 @@ class BaseBatchAudioWriter {
     /// writes. When nil (the BLE subclasses) the writer creates its own.
     init(
         tag: String, queueLabel: String, recoveryPrefix: String, queue: DispatchQueue? = nil,
+        freeSpace: ((URL) -> Int64)? = nil,
         writeData: @escaping (FileHandle, Data) throws -> Void = { try $0.write(contentsOf: $1) }
     ) {
         self.tag = tag
-        self.queue = queue ?? DispatchQueue(label: queueLabel)
+        // BLE batch and flash-drain writes are background file IO. Utility QoS
+        // keeps them off performance cores. Callers that pass a queue (phone-mic
+        // capture) keep that queue's class. Frames are enqueued, not dropped.
+        self.queue = queue ?? DispatchQueue(label: queueLabel, qos: .utility)
         self.recoveryPrefix = recoveryPrefix
         self.writeData = writeData
+        self.freeSpace = freeSpace
     }
 
     /// Whether a part file is currently open (only meaningful on `queue`).
@@ -250,7 +256,7 @@ class BaseBatchAudioWriter {
             recoverStalePartFiles(dir)
         }
 
-        if freeBytes(at: dir) < minFreeBytes {
+        if (freeSpace?(dir) ?? freeBytes(at: dir)) < minFreeBytes {
             if !storageFull {
                 NSLog("[\(tag)] storage low — pausing batch capture")
                 setStorageFullFlag(true)

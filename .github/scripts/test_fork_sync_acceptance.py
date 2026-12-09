@@ -135,5 +135,51 @@ class DecemberSyncGateTests(unittest.TestCase):
 
 
 
+class OutlineAcceptanceTests(unittest.TestCase):
+    def test_frozen_context_and_exact_two_expressions(self):
+        import ast
+        from collections import Counter
+        root = Path(__file__).resolve().parents[2]
+        row = fork_sync_acceptance.ACCEPTANCE['december_8_outline_speaker']
+        path = row['path']
+        raw = (root / path).read_bytes()
+        def context(base=None, upstream=None, origin='https://github.com/adamlsneed/omi.git'):
+            def git(args, **kwargs):
+                command = args[1:]
+                if command == ['remote', 'get-url', 'origin']:
+                    return origin
+                if command == ['rev-parse', 'testbase^{commit}']:
+                    return base or row['base']
+                if command == ['rev-parse', row['head'] + '^']:
+                    return row['base']
+                if command == ['rev-parse', row['upstream'] + ':' + path]:
+                    return row['blob']
+                if command == ['rev-parse', 'HEAD']:
+                    return row['head']
+                if command == ['rev-parse', 'MERGE_HEAD']:
+                    return upstream or row['upstream']
+                if command == ['merge-base', 'HEAD', 'origin/main']:
+                    return row['base']
+                raise AssertionError(command)
+            return patch('subprocess.check_output', side_effect=git)
+        with context():
+            accepted = fork_sync_acceptance.accepted_outline_speaker(root, path, raw, 'testbase')
+            self.assertEqual(len(accepted['expressions']), 2)
+            self.assertEqual(speaker.regressions(path, '', raw.decode(), snapshot=accepted), [])
+            self.assertFalse(fork_sync_acceptance.accepted_outline_speaker(root, path, raw + b'\n', 'testbase'))
+            self.assertFalse(fork_sync_acceptance.accepted_outline_speaker(root, path + '.copy', raw, 'testbase'))
+        with context(base='a' * 40):
+            self.assertFalse(fork_sync_acceptance.accepted_outline_speaker(root, path, raw, 'testbase'))
+        with context(upstream='a' * 40):
+            self.assertFalse(fork_sync_acceptance.accepted_outline_speaker(root, path, raw, 'testbase'))
+        with context(origin='https://github.com/other/omi'):
+            self.assertFalse(fork_sync_acceptance.accepted_outline_speaker(root, path, raw, 'testbase'))
+        expected = Counter(ast.dump(ast.parse(x, mode='eval').body, include_attributes=False) for x in row['expressions'])
+        self.assertEqual(sum(expected.values()), 2)
+        source = '\n'.join(['def demo(lines, group, tz, text, segment):', '    text = segment.speaker_id'] + ['    x = ' + row['expressions'][0]] * 2)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(len(speaker.regressions(path, '', source, snapshot=row)), 1)
+
+
 if __name__ == '__main__':
     unittest.main()

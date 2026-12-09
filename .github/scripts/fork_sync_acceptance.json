@@ -573,5 +573,16 @@
         "candidate_lines": 4087
       }
     }
+  },
+  "december_8_outline_speaker": {
+    "base": "8125373907a8ab7d68256dc648422f72cff45e97",
+    "head": "33b437bbef49d37be1ac662f7de3f0af501e7d59",
+    "upstream": "1d68e5b33b2e270c85b1b0aa5d4cdb128f2a437d",
+    "path": "backend/utils/conversations/v3/outline.py",
+    "blob": "9090893d3751ef8bb29c694c977069182235fd87",
+    "expressions": [
+      "f\"Stretch {lines[0]['start'].astimezone(tz):%H:%M} to {group['end'].astimezone(tz):%H:%M}.\\n\\nTranscript:\\n{text}\"",
+      "f\"Transcript:\\n{text}\\n\\nStretch {lines[0]['start'].astimezone(tz):%H:%M} to {group['end'].astimezone(tz):%H:%M}.\""
+    ]
   }
 }

@@ -53,8 +53,15 @@ PREFIXES = "contracts/spine/shared-prefixes.json"
 
 
 def introductions(root: Path, path: str) -> list[str]:
-    # Default path history simplifies merges and can hide the PR parent's copy.
-    return git("log", "--full-history", "--diff-filter=A", "--format=%H", "HEAD", "--", path, root=root).splitlines()
+    # An in-progress merge has two real parents, even before the merge commit
+    # exists. Inspect both histories so an imported, already retired revision
+    # is checked against its original pinned payload rather than the worktree.
+    parents = ["HEAD"]
+    merge_head = subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "MERGE_HEAD^{commit}"],
+                                capture_output=True, text=True)
+    if merge_head.returncode == 0:
+        parents.append(merge_head.stdout.strip())
+    return git("log", "--full-history", "--diff-filter=A", "--format=%H", *parents, "--", path, root=root).splitlines()
 
 
 def pinned_text(root: Path, path: str, current: str) -> None:
@@ -203,6 +210,15 @@ def inherited_from_sync_merge(root: Path, base: str, path: str) -> bool:
     whose second parent already contains base is the PR itself, not upstream."""
     file = root / path
     current = file.read_bytes() if file.is_file() else None
+    pending = subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "MERGE_HEAD^{commit}"],
+                             capture_output=True, text=True)
+    if pending.returncode == 0 and current is not None:
+        parent = pending.stdout.strip()
+        own_line = subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", base, parent],
+                                  capture_output=True).returncode == 0
+        upstream = subprocess.run(["git", "-C", str(root), "show", f"{parent}:{path}"], capture_output=True)
+        if not own_line and upstream.returncode == 0 and upstream.stdout == current:
+            return True
     for merge in git("rev-list", "--merges", f"{base}..HEAD", root=root).split():
         parent = f"{merge}^2"
         own_line = subprocess.run(
@@ -275,9 +291,14 @@ def outside_oracle_scope(paths, policy, shared_runners, read):
     for path in sorted(paths):
         if path.startswith(ROOTS + ("contracts/spine/", "app/test/support/spine/")) or path in permitted or path in shared_runners:
             continue
-        source = read(path)
-        if source is not None and digest(source) in policy.get("scaffolding", {}).get(path, []):
-            continue
+        approved = policy.get("scaffolding", {}).get(path, [])
+        if approved:
+            try:
+                source = read(path)
+            except UnicodeDecodeError:
+                source = None
+            if source is not None and digest(source) in approved:
+                continue
         rejected.append(path)
     return rejected
 

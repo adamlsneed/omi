@@ -36,7 +36,6 @@ from google.api_core.exceptions import PreconditionFailed
 from google.cloud.storage.retry import DEFAULT_RETRY
 from prometheus_client import Counter
 
-from config import audio_archive
 
 from config.record_audio import record_identity, require_record_audio_barrier
 from config.record_gap_fill import (
@@ -112,13 +111,10 @@ def gap_fill_chunk_path(uid: str, conversation_id: str, timestamp: float, protec
     return f'chunks/{uid}/{conversation_id}/{timestamp:.6f}.{suffix}'
 
 
-def gap_fill_bucket(uid: str, client=None):
+def gap_fill_bucket(client=None):
     """The bucket ``upload_audio_chunk`` would use; both are listed and admitted."""
     client = client if client is not None else create_storage_client()
-    regional = (
-        audio_archive.regional_bucket(uid, private_cloud_sync_bucket) if audio_archive.admitted(uid, 'SYNC') else None
-    )
-    return client.bucket(regional or private_cloud_sync_bucket)
+    return client.bucket(private_cloud_sync_bucket)
 
 
 class LeaseLapsing(Exception):
@@ -193,7 +189,7 @@ def _seconds_bucket(seconds: float) -> str:
     return '600+'
 
 
-def _pcm(wav: bytes) -> bytes:
+def wav_pcm(wav: bytes) -> bytes:
     with wave.open(io.BytesIO(wav), 'rb') as stream:
         return stream.readframes(stream.getnframes())
 
@@ -216,7 +212,7 @@ def retained_end(uid, conversation_id, chunks, client, key) -> float | None:
     return end
 
 
-def _source_units(paths):
+def source_units(paths):
     """Decode each WAL file on its own, in capture order.
 
     ``decode_units`` joins files up to 30 s apart with zero PCM. Here that
@@ -228,7 +224,7 @@ def _source_units(paths):
 
 
 def _decoded(paths):
-    return list(_source_units(paths))
+    return list(source_units(paths))
 
 
 def _write_window(
@@ -250,7 +246,7 @@ def _write_window(
     for unit in source:
         if budget <= 0:
             break
-        pcm = _pcm(unit.wav)
+        pcm = wav_pcm(unit.wav)
         frames = len(pcm) // 2
         # ``first`` is the first WAL sample at or after the retained end, so a
         # fill object never starts before it under any sample rounding.
@@ -417,11 +413,11 @@ def _write(
         protection_level = users_db.get_data_protection_level(uid)
     metadata = {'source': 'phone_wal', 'rendition': RENDITION, 'record': record[:16], 'wal': wal[:16]}
     if bucket is None:
-        bucket = gap_fill_bucket(uid, client)
+        bucket = gap_fill_bucket(client)
     written, collisions, seconds, gapped = _write_window(
         uid,
         conversation_id,
-        _source_units(paths) if units is None else units,
+        source_units(paths) if units is None else units,
         lower,
         finish + FINISH_SLACK_SECONDS,
         anchor,

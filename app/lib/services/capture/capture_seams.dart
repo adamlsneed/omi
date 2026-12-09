@@ -26,6 +26,9 @@ import 'package:omi/services/sockets/transcription_service.dart';
 /// This is deliberately NOT a service locator: each seam covers one external
 /// effect and is injected where the effect is consumed.
 
+/// External folder operations; the controller still decides whether the move is authorized.
+typedef CaptureIdeaFiler = ({Future<String?> Function() resolveFolder, Future<bool> Function(String, String) move});
+
 /// Timer creation boundary.
 ///
 /// Scenarios substitute a manual scheduler so periodic work (socket keep-alive,

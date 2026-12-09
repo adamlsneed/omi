@@ -25,7 +25,7 @@ abstract final class ConversationDetailMeta {
         ownerLabel: you, personName: personName);
     final unnamedIds = <int>{};
     for (final segment in segments) {
-      if (segment.isUser || segment.speakerId == omiSpeakerId) continue;
+      if (!SpeakerNames.hasSpeakerEvidence(segment) || segment.isUser || segment.speakerId == omiSpeakerId) continue;
       final personId = segment.personId;
       final name = personId == null ? null : personName?.call(personId)?.trim();
       if (name == null || name.isEmpty) {

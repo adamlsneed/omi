@@ -1,4 +1,4 @@
-"""Short per-conversation memo of a registered-record custody wait.
+"""Short Redis memos of registered-record custody waits.
 
 Owns one bounded Redis key per (uid, conversation) whose record is still
 waiting on conversation-level state (no record jobs yet, owner reservation
@@ -7,15 +7,34 @@ with the same retryable wait before any file save, archive or decode, so a hot
 client loop costs almost nothing. It never pauses the account and never
 releases audio: a hit only repeats a 503 that keeps local audio. Redis errors
 fail open to the full check (a pure cache miss, no mode change).
+
+Coverage waits use a separate hashed (owner, conversation, WAL identity, record
+jobs) key. Only a completed negative comparison writes it, once per its own
+bounded TTL; coverage hits never refresh expiry or affect other WALs.
+
+Deterministic decode failures use a third key derived from the same upload
+identity. Only a closed set of uploaded-bytes faults writes it, and the answer
+stays the existing retryable 503, so no client-visible behaviour changes.
 """
+
+import hashlib
+import json
 
 from typing import Optional
 
+from config.batch_pipeline_coverage_wait import coverage_wait_ttl_seconds
 from database.redis_connection import create_bounded_redis_client
 from utils.observability.fallback import record_fallback
 from database.redis_db import delete_generic_cache, get_generic_cache, set_generic_cache
 
 RECORD_WAIT_CACHE_SECONDS = 30
+# Isolate long-lived entries from older revisions sharing Redis.
+_COVERAGE_WAIT_PREFIX = 'sync:record_coverage_wait:v2:'
+# A deterministic decode failure is a property of the same uploaded bytes. It
+# cannot become decodable by retrying, so a repeat inside the window must not
+# pay the decode or the staging again. The answer stays a retryable 503: the
+# phone keeps custody exactly as it does today.
+DECODE_FAILURE_CACHE_SECONDS = 300
 
 
 def _path(uid: str, conversation_id: str) -> str:
@@ -66,3 +85,119 @@ def claim_gap_fill_marker(record_key: str, wal_key: str, ttl: int) -> bool:
             outcome='degraded',
         )
         return True
+
+
+def cached_coverage_wait(key: str) -> bool:
+    """A negative coverage result only; Redis expiry is the validity boundary."""
+    try:
+        return _marker_client().get(_COVERAGE_WAIT_PREFIX + key) in (b'1', '1')
+    except Exception:
+        record_fallback(
+            component='sync_dispatch',
+            from_mode='coverage_wait_memo',
+            to_mode='coverage_check',
+            reason='unavailable',
+            outcome='degraded',
+        )
+        return False
+
+
+def coverage_wait_remaining_seconds(key: str) -> int:
+    """One Redis read. A missing, unbounded or unavailable marker cannot defer audio."""
+    try:
+        return max(0, _marker_client().pttl(_COVERAGE_WAIT_PREFIX + key) // 1000)
+    except Exception:
+        record_fallback(
+            component='sync_dispatch',
+            from_mode='coverage_wait_memo',
+            to_mode='coverage_check',
+            reason='unavailable',
+            outcome='degraded',
+        )
+        return 0
+
+
+def remember_coverage_wait(key: str) -> None:
+    """Write at most once per TTL, including concurrent checks; never slide expiry."""
+    try:
+        _marker_client().set(_COVERAGE_WAIT_PREFIX + key, '1', ex=coverage_wait_ttl_seconds(), nx=True)
+    except Exception:
+        record_fallback(
+            component='sync_dispatch',
+            from_mode='coverage_wait_memo',
+            to_mode='coverage_check',
+            reason='unavailable',
+            outcome='degraded',
+        )
+
+
+def cached_decode_failure(key: str) -> bool:
+    """True while this exact upload is known to be undecodable by this decoder."""
+    try:
+        return _marker_client().get(f'sync:decode_failure:v1:{key}') in (b'1', '1')
+    except Exception:
+        record_fallback(
+            component='sync_dispatch',
+            from_mode='decode_failure_memo',
+            to_mode='decode',
+            reason='unavailable',
+            outcome='degraded',
+        )
+        return False
+
+
+def remember_decode_failure(key: str) -> None:
+    """Write at most once per TTL; a repeat inside the window is a no-op."""
+    try:
+        _marker_client().set(f'sync:decode_failure:v1:{key}', '1', ex=DECODE_FAILURE_CACHE_SECONDS, nx=True)
+    except Exception:
+        record_fallback(
+            component='sync_dispatch',
+            from_mode='decode_failure_memo',
+            to_mode='decode',
+            reason='unavailable',
+            outcome='degraded',
+        )
+
+
+# Short-lived admission evidence, independent of the negative comparison memo.
+# Keep the first server observation across rebundling, retries and rollout pauses.
+_RECOVERY_EVIDENCE_SECONDS = 35 * 24 * 60 * 60
+
+
+def _recovery_wait_key(device: str, target: str, content_id: str) -> str:
+    scope = json.dumps([device, target, content_id], separators=(',', ':'))
+    return 'sync:record_recovery_wait:v1:' + hashlib.sha256(scope.encode()).hexdigest()
+
+
+def remember_recovery_waits(device: str, target: str, content_ids: list[str], seen_at: int) -> None:
+    try:
+        with _marker_client().pipeline(transaction=False) as pipe:
+            for content_id in content_ids:
+                pipe.set(
+                    _recovery_wait_key(device, target, content_id), seen_at, ex=_RECOVERY_EVIDENCE_SECONDS, nx=True
+                )
+            pipe.execute()
+    except Exception:
+        record_fallback(
+            component='sync_dispatch',
+            from_mode='coverage_recovery_evidence',
+            to_mode='coverage_wait',
+            reason='unavailable',
+            outcome='degraded',
+        )
+
+
+def first_recovery_wait(device: str, target: str, content_id: str) -> int | None:
+    try:
+        first_wait = _marker_client().get(_recovery_wait_key(device, target, content_id))
+        return int(first_wait) if first_wait is not None else None
+    except Exception:
+        record_fallback(
+            component='sync_dispatch',
+            from_mode='coverage_recovery_evidence',
+            to_mode='coverage_wait',
+            reason='unavailable',
+            outcome='degraded',
+        )
+        return None

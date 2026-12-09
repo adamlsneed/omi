@@ -6,6 +6,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from tests.unit.test_timeliness_metrics_are_scraped import FRESH_NEWEST, NEWEST
+
 from prometheus_client import CollectorRegistry
 
 from config.batch_timeliness import TERMINAL_EMPTY_IS_PROCESSED, timeliness_interval_seconds
@@ -366,7 +368,7 @@ def test_rules_page_on_new_delivery_breach_and_keep_diagnostics_agent_tier():
     exprs = [q['model'].get('expr') or q['model'].get('expression') for q in alarm['data']]
     assert 'leg=~"uncommitted|quarantined|assignment_held|projection"' in exprs[0]
     assert 'quarantine_held_rows' not in exprs[0] and 'backlog' not in ' '.join(exprs)
-    assert '($A > 7200 && $B < 900) || ($C > 7200 && $F < 120)' in exprs
+    assert '($A > 7200 && $B < 1200) || ($C > 7200 && $F < 120)' in exprs
     assert rules['omi-batch-timeliness-sample-stale']['noDataState'] == 'Alerting'
     blind = rules['omi-batch-timeliness-scan-blind']
     assert 'omi_batch_timeliness_scan_truncated' in blind['data'][0]['model']['expr']
@@ -403,6 +405,7 @@ def test_held_stock_age_has_no_epoch_or_24h_cohort_cutoff(monkeypatch):
         'assignment_held': old + 10,
         'quarantine_held': old + 20,
         'held_expired': None,
+        'staged_input': None,
     }
     registry = CollectorRegistry()
     metrics = QueueMetrics(registry)
@@ -465,7 +468,14 @@ def test_historical_counts_apply_limit_before_aggregation(monkeypatch, enabled, 
 
     monkeypatch.setattr(_Query, 'count', counted)
     stock = TIMELINESS_BACKLOG_COUNT_LIMIT + 123
-    sample = _sample(jobs=[{**row, 'enqueued_at': EPOCH - 1}] * stock)
+    # Real held stock has a staged input; keep this count-budget fixture out of
+    # the separate incomplete/malformed staged-input age scan guard.
+    sample = _sample(
+        jobs=[
+            {**row, 'enqueued_at': EPOCH - 1, 'audio_uri': 'gs://based-hardware-batch-pipeline-staging/synthetic/audio'}
+        ]
+        * stock
+    )
     historical = [q for q in queries if any(op == '<' and value == EPOCH for _, op, value in q.filters)]
     assert len(historical) == 7
     assert all(q._limit == (TIMELINESS_BACKLOG_COUNT_LIMIT if enabled else None) for q in historical)
@@ -474,8 +484,7 @@ def test_historical_counts_apply_limit_before_aggregation(monkeypatch, enabled, 
         rules = json.loads((BACKEND / 'charts/monitoring/alerts/critical-failures.json').read_text())
         alarm = next(rule for rule in rules if rule['uid'] == 'omi-batch-held-backlog-growing')
         stock_metric = (
-            'max(omi_batch_timeliness_backlog_units{leg="assignment_held"} '
-            'and ignoring(leg) ((time() - omi_batch_timeliness_observed_at_seconds) < 900))'
+            'max(omi_batch_timeliness_backlog_units{leg="assignment_held"} ' f'and ignoring(leg) {FRESH_NEWEST})'
         )
         assert f'({stock_metric} >= {TIMELINESS_BACKLOG_COUNT_LIMIT})' in alarm['data'][0]['model']['expr']
     # Post-epoch counts remain exact and unbounded.
@@ -639,9 +648,9 @@ def test_alerts_aggregate_available_leader_and_keep_missing_sample_freshness():
     stale = rules['omi-batch-timeliness-sample-stale']
     assert stale['noDataState'] == 'Alerting'
     expression = stale['data'][0]['model']['expr']
-    assert 'max(omi_batch_timeliness_observed_at_seconds)' in expression
+    assert f'max({NEWEST})' in expression
     assert 'or vector(1e9)' in expression
-    assert any(q['model'].get('expression') == '$A >= 900' for q in stale['data'])
+    assert any(q['model'].get('expression') == '$A >= 1200' for q in stale['data'])
     assert rules['omi-batch-timeliness-scan-blind']['noDataState'] == 'OK'
 
 
@@ -795,3 +804,130 @@ def test_held_oldest_rejects_nonnumeric_or_boolean_record_pending_clocks(bad_clo
     assert (
         _sample(jobs=[{'state': 'record_pending', 'enqueued_at': bad_clock}])['held_oldest']['record_pending'] is None
     )
+
+
+def test_staged_input_accounts_for_allowance_held_and_exhausted_retry_but_excludes_non_allowance():
+    from utils.batch_pipeline.input_retention import STAGING_BUCKET
+
+    staged_uri = f'gs://{STAGING_BUCKET}/synthetic/audio#1'
+    base_now = EPOCH + 70 * 86400
+    oldest_allowance = base_now - 60 * 86400
+    older_retry = base_now - 55 * 86400
+    newer_restage = base_now - 5 * 86400
+    sample = _sample(
+        jobs=[
+            # Non-allowance retries / decisionless / allowed rows must not count toward staged_input.
+            {
+                'state': 'retry',
+                'compute_decision': {'outcome': 'held', 'reason': 'fair_use_restricted'},
+                'audio_uri': staged_uri,
+                'enqueued_at': oldest_allowance - 86400,
+            },
+            {
+                'state': 'retry',
+                'compute_decision': {'outcome': 'allowed', 'reason': 'funded'},
+                'last_policy_hold': {'reason': 'allowance_exhausted'},
+                'audio_uri': staged_uri,
+                'enqueued_at': oldest_allowance - 86400,
+            },
+            # Restaged allowance_held uses audio_staged_at without masking older un-restaged exhausted retry.
+            {
+                'state': 'allowance_held',
+                'audio_uri': staged_uri,
+                'enqueued_at': oldest_allowance - 10,
+                'audio_staged_at': newer_restage,
+            },
+            {
+                'state': 'retry',
+                'compute_decision': {'outcome': 'held', 'reason': 'allowance_exhausted'},
+                'audio_uri': staged_uri,
+                'enqueued_at': older_retry,
+            },
+            {'state': 'allowance_held', 'audio_uri': staged_uri, 'enqueued_at': oldest_allowance},
+        ],
+        now=base_now,
+    )
+    assert sample['held_oldest']['staged_input'] == oldest_allowance
+
+    retry_only = _sample(
+        jobs=[
+            {
+                'state': 'retry',
+                'compute_decision': {'outcome': 'held', 'reason': 'allowance_exhausted'},
+                'audio_uri': staged_uri,
+                'enqueued_at': older_retry,
+            }
+        ],
+        now=base_now,
+    )
+    assert retry_only['held_oldest']['staged_input'] == older_retry
+
+
+def test_staged_input_counts_allowance_holds_that_kept_a_quarantine_recovery_state():
+    # Review F1 on #26512: a requeued quarantine unit keeps recovery_state='held'.
+    from utils.batch_pipeline.input_retention import STAGING_BUCKET
+
+    staged_uri = f'gs://{STAGING_BUCKET}/synthetic/audio#1'
+    base_now = EPOCH + 70 * 86400
+    oldest = base_now - 50 * 86400
+    sample = _sample(
+        jobs=[{'state': 'allowance_held', 'recovery_state': 'held', 'audio_uri': staged_uri, 'enqueued_at': oldest}],
+        now=base_now,
+    )
+    assert sample['held_oldest']['staged_input'] == oldest
+
+
+def test_allowance_index_not_ready_degrades_only_its_staged_stream(monkeypatch, caplog):
+    from google.api_core.exceptions import FailedPrecondition
+    from utils.batch_pipeline.input_retention import STAGING_BUCKET
+
+    staged_uri = f'gs://{STAGING_BUCKET}/synthetic/audio#1'
+    base_now = EPOCH + 70 * 86400
+    held_at = base_now - 40 * 86400
+    jobs = [
+        {
+            'state': 'quarantined',
+            'quarantine_reason': 'worker_failed',
+            'recovery_state': 'held',
+            'audio_uri': staged_uri,
+            'enqueued_at': held_at,
+        },
+        {'state': 'allowance_held', 'audio_uri': staged_uri, 'enqueued_at': base_now - 50 * 86400},
+        {'state': 'quarantined', 'recovery_state': 'failed_held', 'enqueued_at': EPOCH + 600},
+    ]
+    stream = _Query.stream
+
+    def failing(message, selector):
+        def raising(self):
+            if any(selector(f) for f in self.filters):
+                raise FailedPrecondition(message)
+            return stream(self)
+
+        return raising
+
+    def allowance(f):
+        return f in [('state', '==', 'allowance_held'), ('compute_decision.reason', '==', 'allowance_exhausted')]
+
+    healthy = _sample(jobs=jobs, now=base_now)
+    monkeypatch.setattr(_Query, 'stream', failing('The query requires an index. It is building.', allowance))
+    caplog.set_level('WARNING')
+    degraded = _sample(jobs=jobs, now=base_now)
+    # The other held stream and every other series still publish.
+    assert degraded['held_oldest']['staged_input'] == held_at
+    assert degraded['truncated']['staged_input'] is True
+    assert healthy['truncated']['staged_input'] is False
+    assert degraded['new_over_sla'] == healthy['new_over_sla']
+    assert degraded['backlog'] == healthy['backlog']
+    assert degraded['new_oldest'] == healthy['new_oldest']
+    assert 'stream=allowance_held reason=index_not_ready' in caplog.text
+    assert 'stream=allowance_retry reason=index_not_ready' in caplog.text
+
+    # Any other precondition, or a missing index on a non-allowance stream, still fails the sample.
+    monkeypatch.setattr(_Query, 'stream', failing('bad filter expression', allowance))
+    with pytest.raises(FailedPrecondition, match='bad filter'):
+        _sample(jobs=jobs, now=base_now)
+    monkeypatch.setattr(
+        _Query, 'stream', failing('The query requires an index.', lambda f: f[0] == 'recovery_state' and f[1] == 'in')
+    )
+    with pytest.raises(FailedPrecondition, match='requires an index'):
+        _sample(jobs=jobs, now=base_now)

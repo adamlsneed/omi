@@ -1,9 +1,14 @@
+import 'package:omi/services/wals/local_wal_sync.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'package:crypto/crypto.dart';
+import 'package:omi/utils/wal_file_manager.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:omi/services/wals/ring_drain_policy.dart' show waitForRingRead, decodeCustodyRingAudio;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -15,8 +20,10 @@ import 'package:omi/services/devices/ring_protocol.dart';
 import 'package:omi/services/wals/pendant_ring_custody.dart';
 import 'package:omi/services/wals/ring_storage_sync.dart';
 import 'package:omi/services/wals/wal.dart';
+import 'package:omi/services/wals/sync_upload_batch.dart';
 import 'package:omi/services/wals/wal_interfaces.dart';
 import 'package:omi/utils/debug_log_manager.dart';
+import 'package:omi/services/wals/device_capture_clock.dart';
 
 class _Listener implements IWalSyncListener {
   @override
@@ -30,6 +37,9 @@ class _FakeLocalSync implements LocalWalSync {
   _FakeLocalSync();
 
   bool failIndexSave = false;
+  bool persistRealIndex = false;
+  Completer<void>? indexGate;
+  int indexAttempts = 0;
   final added = <Wal>[];
 
   @override
@@ -37,8 +47,14 @@ class _FakeLocalSync implements LocalWalSync {
 
   @override
   Future<void> addExternalWal(Wal wal, {required int admittedGeneration}) async {
+    indexAttempts++;
+    await indexGate?.future;
     if (failIndexSave) throw const FileSystemException('index write failed');
     added.add(wal);
+    if (persistRealIndex) {
+      wal.ownerUid = 'owner';
+      await WalFileManager.saveWals([...await WalFileManager.loadIndexedWals(), wal]);
+    }
   }
 
   @override
@@ -71,6 +87,8 @@ class _FakeRingDevice implements DeviceConnection {
   void Function(List<int>)? onBytes;
   final controller = StreamController<List<int>>.broadcast();
   final advances = <_Advance>[];
+  final reads = <int>[];
+  int stopCalls = 0;
   final _firstAdvance = Completer<void>();
   final _readReady = Completer<void>();
   int ackStatus = RingProtocol.ackOk;
@@ -103,14 +121,18 @@ class _FakeRingDevice implements DeviceConnection {
       RingStatus(usedBytes: 0, unreadPackets: ringInfo.unreadPackets, freeBytes: 0, rtcValid: 1);
 
   @override
-  Future<bool> readRingFromSeq(int startSeq, {int? packetCount}) async {
+  Future<bool> readRingFromSeq(int startSeq, {int? packetCount, bool Function()? canStart}) async {
+    reads.add(startSeq);
     if (!_readReady.isCompleted) _readReady.complete();
     if (readError != null) throw readError!;
     return true;
   }
 
   @override
-  Future<bool> stopStorageSync() async => true;
+  Future<bool> stopStorageSync() async {
+    stopCalls++;
+    return true;
+  }
 
   @override
   Future<RingCommandAck?> advanceRingCustody(
@@ -119,6 +141,19 @@ class _FakeRingDevice implements DeviceConnection {
     required int? expectedRingId,
   }) async {
     advances.add(_Advance(newReadSeq, expectedEpoch, expectedRingId));
+    if (ackStatus == RingProtocol.ackOk && newReadSeq > ringInfo.readSeq) {
+      final previous = ringInfo;
+      ringInfo = RingInfo(
+          readSeq: newReadSeq,
+          writeSeq: previous.writeSeq,
+          capacityPackets: previous.capacityPackets,
+          droppedPackets: previous.droppedPackets,
+          packetSize: previous.packetSize,
+          advertisedCaps: previous.advertisedCaps,
+          contractVersion: previous.contractVersion,
+          ringId: previous.ringId,
+          infoBytes: previous.infoBytes);
+    }
     if (!_firstAdvance.isCompleted) _firstAdvance.complete();
     if (ackStatus == RingProtocol.ackOk) {
       ringInfo = _info(readSeq: newReadSeq, writeSeq: ringInfo.writeSeq, caps: caps, ringId: ringInfo.ringId);
@@ -192,6 +227,57 @@ RingInfo _info({int readSeq = 5, int writeSeq = 6, int caps = 0, int? ringId}) =
       infoBytes: caps == 0 ? 31 : 41,
     );
 
+class _ReconnectCard extends _FakeRingDevice {
+  _ReconnectCard()
+      : super(ringInfo: _info(writeSeq: 66, caps: RingProtocol.capMaskV1, ringId: 42), caps: RingProtocol.capMaskV1);
+  final positioned = <int>[];
+  final order = <String>[];
+  late List<int> payload;
+  bool mismatch = false;
+  bool uncertain = false, applied = false;
+  final unknownAttempts = <int>[];
+  Future<void> Function(int)? inspectRelease;
+  int infoAfterRelease = 0;
+
+  @override
+  Future<RingInfo?> getRingInfo() async {
+    if (advances.isNotEmpty) {
+      infoAfterRelease++;
+      order.add("info:${ringInfo.readSeq}");
+    }
+    return super.getRingInfo();
+  }
+
+  @override
+  Future<bool> readRingFromSeq(int startSeq, {int? packetCount, bool Function()? canStart}) async {
+    if (packetCount != 1) return super.readRingFromSeq(startSeq, packetCount: packetCount, canStart: canStart);
+    if (canStart?.call() != true) return false;
+    positioned.add(startSeq);
+    order.add("read:$startSeq");
+    scheduleMicrotask(() {
+      emit(_readBegin(startSeq, 1));
+      final record = List<int>.of(payload);
+      if (mismatch && startSeq == 5) record[6] ^= 1;
+      emit(record);
+      emit(_done(0, startSeq + 1));
+    });
+    return true;
+  }
+
+  @override
+  Future<RingCommandAck?> advanceRingCustody(int seq,
+      {required int expectedEpoch, required int? expectedRingId}) async {
+    order.add("ack:$seq");
+    await inspectRelease?.call(seq);
+    if (uncertain && seq == 65) {
+      unknownAttempts.add(seq);
+      if (applied) await super.advanceRingCustody(seq, expectedEpoch: expectedEpoch, expectedRingId: expectedRingId);
+      return null;
+    }
+    return super.advanceRingCustody(seq, expectedEpoch: expectedEpoch, expectedRingId: expectedRingId);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -199,6 +285,8 @@ void main() {
   final custodies = <PendantRingCustody>[];
 
   setUp(() async {
+    SharedPreferences.setMockInitialValues({'uid': 'owner'});
+    await SharedPreferencesUtil.init();
     tempDir = await Directory.systemTemp.createTemp('ring_custody_dl_test_');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('plugins.flutter.io/path_provider'),
@@ -223,22 +311,33 @@ void main() {
     if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
   });
 
-  RingStorageSyncImpl syncWith(_FakeLocalSync local, _FakeRingDevice card, Wal wal) {
-    final custody = PendantRingCustody(
-      walValidator: (ref) async {
-        final path = await Wal.getFilePath(ref.fileName);
-        if (path == null) return false;
-        final f = File(path);
-        return f.existsSync() && await f.length() == ref.bytes;
-      },
-    );
+  RingStorageSyncImpl syncWith(LocalWalSync local, _FakeRingDevice card, Wal wal,
+      {Timer Function(Duration, void Function())? timer,
+      Timer Function(Duration, void Function())? persistenceTimer,
+      DateTime Function()? clock,
+      bool productionValidation = false,
+      String? firmwareRevision,
+      PendantRingCustody? custodyOverride}) {
+    final custody = custodyOverride ??
+        PendantRingCustody(
+          walValidator: productionValidation
+              ? null
+              : (ref) async {
+                  final path = await Wal.getFilePath(ref.fileName);
+                  if (path == null) return false;
+                  final f = File(path);
+                  return f.existsSync() && await f.length() == ref.bytes;
+                },
+        );
     custodies.add(custody);
-    final sync = RingStorageSyncImpl(_Listener())
-      ..testConnection = card
-      ..testCustody = custody
-      ..testWals = [wal];
+    final sync =
+        RingStorageSyncImpl(_Listener(), transferTimer: timer, persistenceTimer: persistenceTimer, clock: clock)
+          ..testConnection = card
+          ..testCustody = custody;
     sync.setLocalSync(local);
-    sync.setDevice(BtDevice(id: 'devkit-1', name: 'Omi DevKit', type: DeviceType.omi, rssi: -40));
+    sync.setDevice(BtDevice(
+        id: 'devkit-1', name: 'Omi DevKit', type: DeviceType.omi, rssi: -40, firmwareRevision: firmwareRevision));
+    sync.testWals = [wal];
     return sync;
   }
 
@@ -252,27 +351,169 @@ void main() {
         storageTotalBytes: records * 444,
       );
 
-  test('syncAll persists the failure cause, original stack and phase for list and transfer errors', () async {
+  for (final scenario in ['bad phone', 'absurd duration', 'zero duration', 'good bad good']) {
+    test('R16b every decoded record is indexed and provable despite $scenario', () async {
+      await WalFileManager.init();
+      await WalFileManager.saveWals([]);
+      final goodPhone = DateTime.utc(2026, 11, 15);
+      final phone = scenario == 'bad phone' || scenario == 'good bad good' ? DateTime.utc(1970) : goodPhone;
+      final count = scenario == 'good bad good' ? 3 : 1;
+      final card = _FakeRingDevice(
+          ringInfo: _info(writeSeq: 5 + count, caps: RingProtocol.capMaskV1, ringId: 42), caps: RingProtocol.capMaskV1);
+      final local = _FakeLocalSync()..persistRealIndex = true;
+      final wal = ringWal(records: count)..totalFrames = scenario == 'absurd duration' ? 1000000000000 : 0;
+      final sync = syncWith(local, card, wal, clock: () => phone, productionValidation: true);
+      addTearDown(sync.stop);
+      addTearDown(card.controller.close);
+      final transfer = sync.syncWal(wal: wal);
+      // Attach an error listener before notification work starts on the baseline.
+      final finished = expectLater(transfer, completes);
+      await card.readReady;
+      card.emit(_readBegin(5, count));
+      final good = goodPhone.millisecondsSinceEpoch ~/ 1000;
+      for (final ts in scenario == 'good bad good' ? [good, 0, good + 1] : [0]) {
+        card.emit(_record(timestamp: ts));
+      }
+      card.emit(_done(0, 5 + count));
+      await finished;
+      final indexed = await WalFileManager.loadIndexedWals();
+      expect(indexed.fold<int>(0, (sum, row) => sum + row.totalFrames), count);
+      expect(card.advances.last.seq, 5 + count);
+      final ranges = <int>[];
+      for (final row in indexed) {
+        final bytes = await File((await Wal.getFilePath(row.filePath))!).readAsBytes();
+        expect(bytes, List.generate(row.totalFrames, (_) => [10, 0, 0, 0, ...List.filled(10, 0xAB)]).expand((v) => v));
+        expect(row.fileSha256, sha256.convert(bytes).toString());
+        expect(row.ownerUid, 'owner');
+        expect(row.device, 'devkit-1');
+        expect(row.downloadRingId, 42);
+        ranges.addAll(List.generate(row.downloadSeqEnd! - row.downloadSeqStart!, (i) => row.downloadSeqStart! + i));
+        expect(
+            await walFileManagerCustodyValidator(CustodyWalRef(
+                fileName: row.filePath!,
+                bytes: bytes.length,
+                frames: row.totalFrames,
+                ownerUid: row.ownerUid,
+                fileSha256: row.fileSha256,
+                downloadDeviceId: row.device,
+                downloadRingId: 42,
+                downloadSeqStart: row.downloadSeqStart,
+                downloadSeqEnd: row.downloadSeqEnd)),
+            isTrue);
+      }
+      expect(ranges..sort(), List.generate(count, (i) => 5 + i));
+      if (!deviceCaptureClockRepairOff) {
+        final unknown = indexed.where((row) => row.timerStart == 0);
+        expect(unknown, isNotEmpty);
+        expect(
+            unknown
+                .every((row) => row.clockRun != null && walCaptureTimeClass(row, good) == WalCaptureTimeClass.unknown),
+            isTrue);
+      }
+      if (deviceCaptureClockRepairOff && count == 1) {
+        final oldStart = phone.millisecondsSinceEpoch ~/ 1000 - wal.totalFrames ~/ wal.codec.getFramesPerSecond();
+        expect(indexed.single.timerStart, oldStart, reason: 'OFF retains the old estimate exactly');
+      }
+    }, skip: !ringDrainRecoveryEnabled);
+  }
+
+  test('R16b DATA uses one 10001-row index snapshot until its own durable write', () async {
+    await WalFileManager.init();
+    final bytes = [10, 0, 0, 0, ...List.filled(10, 0xAB), 10, 0, 0, 0, ...List.filled(10, 0xAB)];
+    await File('${tempDir.path}/existing.bin').writeAsBytes(bytes, flush: true);
+    final row = Wal(
+        timerStart: 1000,
+        codec: BleAudioCodec.opus,
+        seconds: 1,
+        totalFrames: 2,
+        filePath: 'existing.bin',
+        storage: WalStorage.disk,
+        status: WalStatus.miss,
+        ownerUid: 'owner',
+        device: 'devkit-1',
+        downloadRingId: 42,
+        downloadSeqStart: 6,
+        downloadSeqEnd: 8,
+        downloadFileBytes: bytes.length,
+        fileSha256: sha256.convert(bytes).toString());
+    await WalFileManager.saveWals([
+      row,
+      for (var i = 0; i < 10000; i++)
+        Wal(
+            timerStart: i + 1000,
+            codec: BleAudioCodec.opus,
+            seconds: 1,
+            filePath: 'unrelated-$i.bin',
+            storage: WalStorage.disk,
+            status: WalStatus.miss)
+    ]);
+    var loads = 0, hashes = 0;
+    final custody = PendantRingCustody(indexLoader: () async {
+      loads++;
+      return WalFileManager.loadIndexedWals();
+    }, fileDigest: (file) async {
+      hashes++;
+      return (await sha256.bind(file.openRead()).first).toString();
+    });
+    final local = _FakeLocalSync()..persistRealIndex = true;
+    final card = _FakeRingDevice(
+        ringInfo: _info(writeSeq: 8, caps: RingProtocol.capMaskV1, ringId: 42), caps: RingProtocol.capMaskV1);
+    final wal = ringWal(records: 3);
+    final sync = syncWith(local, card, wal, custodyOverride: custody);
+    addTearDown(sync.stop);
+    addTearDown(card.controller.close);
+    final transfer = sync.syncWal(wal: wal);
+    await card.readReady;
+    final initialLoads = loads, initialHashes = hashes;
+    card.emit(_readBegin(5, 3));
+    for (var i = 0; i < 3; i++) {
+      card.emit(_record(timestamp: 0));
+    }
+    final wait = Stopwatch()..start();
+    while (hashes - initialHashes < 2 && wait.elapsed < const Duration(seconds: 5)) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    expect(hashes - initialHashes, 2, reason: 'only records 6 and 7 overlap; each skip hashes fresh');
+    expect(loads, initialLoads, reason: 'DATA performs no whole-index loads');
+    card.emit(_done(0, 8));
+    await transfer;
+    expect(local.added.single.totalFrames, 1, reason: 'existing records never become a second audio file');
+    expect(loads - initialLoads, 1, reason: 'only an indexed gap write by this read refreshes the snapshot');
+    expect(card.advances.last.seq, 8);
+  }, skip: !ringDrainRecoveryEnabled);
+
+  test('syncAll persists the failure cause, original stack and phase for list, transfer and notification errors',
+      () async {
     SharedPreferences.setMockInitialValues({});
     await SharedPreferencesUtil.init();
     await DebugLogManager.setEnabled(true);
     addTearDown(() => DebugLogManager.setEnabled(false));
     // DebugLogManager caches its log file. Exercise both phases in the same
     // test directory, clearing through its ordered writer between failures.
-    for (final phase in ['list-read', 'transfer']) {
+    for (final phase in ['list-read', 'transfer', if (ringDrainRecoveryEnabled) 'notification']) {
       await DebugLogManager.clear();
       final error = StateError('ring $phase failed');
-      final card = _FakeRingDevice(ringInfo: _info());
+      final malformedPacket = phase == 'notification';
+      final caps = malformedPacket ? RingProtocol.capMaskV1 : 0;
+      final card = _FakeRingDevice(ringInfo: _info(caps: caps, ringId: malformedPacket ? 42 : null), caps: caps);
       if (phase == 'list-read') {
         card.ringInfoError = error;
-      } else {
+      } else if (!malformedPacket) {
         card.readError = error;
       }
       addTearDown(card.controller.close);
       final wal = ringWal()..deviceDownloadFraction = 0.5;
-      final sync = syncWith(_FakeLocalSync(), card, wal);
+      final local = _FakeLocalSync();
+      final sync = syncWith(local, card, wal, firmwareRevision: malformedPacket ? '3.0.24' : null);
 
-      final response = await sync.syncAll();
+      final transfer = sync.syncAll();
+      if (malformedPacket) {
+        await card.readReady;
+        card.emit(_readBegin(5, 1));
+        card.emit(_record()..last = 2); // claims two bytes beyond the record boundary
+        card.emit(_done(0, 6));
+      }
+      final response = await transfer;
 
       // Logging is fire-and-forget in production; wait for the actual persisted record.
       Map<String, dynamic>? failure;
@@ -281,15 +522,28 @@ void main() {
         final lines = logFiles.isEmpty ? <String>[] : await logFiles.first.readAsLines();
         for (final line in lines) {
           final record = jsonDecode(line) as Map<String, dynamic>;
-          if (record['message'] == 'RingStorageSync failed') failure = record;
+          final message = malformedPacket ? 'RingStorageSync notification failed' : 'RingStorageSync failed';
+          if (record['message'] == message) failure = record;
         }
         if (failure == null) await Future<void>.delayed(const Duration(milliseconds: 20));
       }
 
       expect(failure, isNotNull, reason: '$phase failure must retain its diagnostic cause after cleanup');
       expect(failure!['level'], 'ERROR');
-      expect(failure['extra'], {'device': 'devkit-1', 'error': error.toString(), 'phase': phase});
-      expect(failure['stack'], contains('_FakeRingDevice.${phase == 'list-read' ? 'getRingInfo' : 'readRingFromSeq'}'));
+      if (malformedPacket) {
+        expect(failure['extra'], {
+          'device': 'devkit-1',
+          'phase': 'notification',
+          'error_type': 'FormatException',
+          'start_seq': 5,
+          'processed_records': 0,
+        });
+        expect(failure['stack'], contains('decodeCustodyRingAudio'));
+      } else {
+        expect(failure['extra'], {'device': 'devkit-1', 'error': error.toString(), 'phase': phase});
+        expect(
+            failure['stack'], contains('_FakeRingDevice.${phase == 'list-read' ? 'getRingInfo' : 'readRingFromSeq'}'));
+      }
       expect(response, isNotNull);
       expect(response!.newConversationIds, isEmpty);
       expect(response.updatedConversationIds, isEmpty);
@@ -297,6 +551,7 @@ void main() {
       expect(wal.status, WalStatus.miss);
       expect(wal.deviceDownloadFraction, isNull);
       expect(card.advances, isEmpty);
+      expect(local.added, isEmpty);
     }
   });
 
@@ -354,6 +609,64 @@ void main() {
   test(
     'CAP_APP_ACK_RECLAIM: incremental advance fires on each durable chunk, scoped to the read-proof ring id',
     () async {
+      if (ringDrainRecoveryEnabled) {
+        await WalFileManager.init();
+        await WalFileManager.saveWals([]);
+        final local = LocalWalSyncImpl(_Listener(), freeDiskBytes: () async => 1 << 36);
+        await local.loadForOnDeviceWorker();
+        final card = _FakeRingDevice(
+            ringInfo: _info(writeSeq: 68, caps: RingProtocol.capMaskV1, ringId: 42), caps: RingProtocol.capMaskV1);
+        final wal = ringWal(records: 63);
+        final sync = syncWith(local, card, wal, productionValidation: true)..testWindowRecords = 59;
+        addTearDown(() async {
+          await sync.stop();
+          await card.controller.close();
+        });
+        final finish = expectLater(sync.syncWal(wal: wal), completes);
+        await card.readReady;
+        card.emit(_readBegin(5, 59));
+        for (var i = 0; i < 59; i++) {
+          card.emit(_record(frameSizes: List.filled(100, 1)));
+        }
+        expect(card.advances, isEmpty);
+        card.emit(_done(0, 64));
+        final waiting = Stopwatch()..start();
+        while (card.reads.length < 2 && waiting.elapsed < const Duration(seconds: 5)) {
+          await Future<void>.delayed(const Duration(milliseconds: 2));
+        }
+        expect(wal.status, isNot(WalStatus.synced));
+        expect(sync.isSyncing, isTrue);
+        expect(card.advances.map((a) => a.seq), [64]);
+        expect(card.ringInfo.readSeq, 64);
+        expect(card.reads, [5, 64]);
+        final saved = (await WalFileManager.loadIndexedWals()).single;
+        final bytes = await File((await Wal.getFilePath(saved.filePath))!).readAsBytes();
+        expect(saved.totalFrames, 5900);
+        expect(sha256.convert(bytes).toString(), saved.fileSha256);
+        expect(
+            await walFileManagerCustodyValidator(CustodyWalRef(
+                fileName: saved.filePath!,
+                bytes: bytes.length,
+                frames: 5900,
+                fileSha256: saved.fileSha256,
+                ownerUid: saved.ownerUid,
+                downloadRingId: 42,
+                downloadDeviceId: saved.device,
+                downloadSeqStart: 5,
+                downloadSeqEnd: 64)),
+            isTrue);
+        card.emit(_readBegin(64, 4));
+        for (var i = 0; i < 4; i++) {
+          card.emit(_record(frameSizes: List.filled(100, 1)));
+        }
+        card.emit(_done(0, 68));
+        await finish;
+        expect(card.advances.map((a) => a.seq), [64, 68]);
+        expect(card.advances.every((a) => a.ringId == 42 && a.epoch == 7), isTrue);
+        expect(wal.status, WalStatus.synced);
+        return;
+      }
+
       final card = _FakeRingDevice(
         ringInfo: _info(writeSeq: 68, caps: RingProtocol.capMaskV1, ringId: 42),
         caps: RingProtocol.capMaskV1,
@@ -477,4 +790,956 @@ void main() {
     await card.controller.close();
     await sync.stop();
   });
+
+  Future<void> until(bool Function() ready) async {
+    final watch = Stopwatch()..start();
+    while (!ready() && watch.elapsed < const Duration(seconds: 10)) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    expect(ready(), isTrue, reason: 'synthetic pendant did not reach the expected boundary');
+  }
+
+  test('interrupted indexed prefix preserves one file and never releases the old epoch', () async {
+    final card = _FakeRingDevice(
+        ringInfo: _info(writeSeq: 66, caps: RingProtocol.capMaskV1, ringId: 42), caps: RingProtocol.capMaskV1);
+    final local = _FakeLocalSync()..indexGate = Completer<void>();
+    final wal = ringWal(records: 61);
+    final sync = syncWith(local, card, wal);
+    final custody = custodies.last;
+    addTearDown(() async {
+      if (!local.indexGate!.isCompleted) local.indexGate!.complete();
+      await sync.stop();
+      await card.controller.close();
+    });
+    final pending = sync.syncWal(wal: wal);
+    final checked = expectLater(pending, throwsException);
+    await card.readReady;
+    card.emit(_readBegin(5, 61));
+    for (var i = 0; i < 60; i++) {
+      card.emit(_record(frameSizes: List.filled(100, 1)));
+    }
+    await until(() => local.indexAttempts == 1);
+    custody.endConnection('devkit-1', 7);
+    card.custodyEpochValue = 8;
+    sync.cancelSync();
+    local.indexGate!.complete();
+    await checked;
+    expect(card.advances, isEmpty);
+    expect(local.added, hasLength(1));
+    final saved = local.added.single;
+    final bytes = await File((await Wal.getFilePath(saved.filePath))!).readAsBytes();
+    expect(sha256.convert(bytes).toString(), saved.fileSha256);
+    expect(saved.totalFrames, 6000);
+    expect(bytes.length, 30000);
+    expect(saved.downloadSeqStart, isNull);
+    expect(card.ringInfo.readSeq, 5);
+  });
+
+  for (final mode in [
+    'matching',
+    'byte mismatch',
+    'change uid',
+    'same uid new session',
+    'same uid rehydrate',
+    'change ring',
+    'cancel while promoting',
+    'failed index save',
+    'rotate epoch during promotion',
+    'unknown ACK not applied',
+    'unknown ACK applied'
+  ]) {
+    test('boundary replay: $mode', () async {
+      await WalFileManager.init();
+      await WalFileManager.saveWals([]);
+      final gate = Completer<void>();
+      final entered = Completer<void>();
+      var hookCalls = 0;
+      void Function()? onWrite;
+      final local = LocalWalSyncImpl(_Listener(),
+          freeDiskBytes: () async => 1 << 36,
+          persistWals: (rows) async {
+            if (!entered.isCompleted && rows.any((row) => row.filePath != null)) {
+              entered.complete();
+              await gate.future;
+            }
+            if (onWrite != null && rows.any((r) => r.downloadSeqStart == 5) && hookCalls++ == 0) onWrite!();
+            await WalFileManager.saveWals(rows);
+          });
+      await local.loadForOnDeviceWorker();
+      final card = _ReconnectCard()..mismatch = mode == 'byte mismatch';
+      final wal = ringWal(records: 61);
+      final sync = syncWith(local, card, wal, productionValidation: true);
+      addTearDown(() async {
+        if (!gate.isCompleted) gate.complete();
+        await sync.stop();
+        await card.controller.close();
+      });
+      card.payload = _record(frameSizes: List.filled(100, 1));
+      final interrupted = sync.syncWal(wal: wal);
+      final firstResult = expectLater(interrupted, throwsException);
+      await card.readReady.timeout(const Duration(seconds: 5));
+      card.emit(_readBegin(5, 61));
+      for (var i = 0; i < 60; i++) {
+        card.emit(card.payload);
+      }
+      await entered.future.timeout(const Duration(seconds: 10));
+      card.custodyEpochValue = 8;
+      sync.cancelSync();
+      gate.complete();
+      await firstResult;
+      final before = await WalFileManager.loadIndexedWals();
+      expect(before, hasLength(1));
+      final original = before.single;
+      expect(original.downloadSeqStart, isNull);
+      final file = File((await Wal.getFilePath(original.filePath))!);
+      final bytes = await file.readAsBytes();
+      expect(sha256.convert(bytes).toString(), original.fileSha256);
+      expect(card.advances, isEmpty);
+      card.inspectRelease = (seq) async {
+        final rows = await WalFileManager.loadIndexedWals();
+        final saved = rows.where((row) => row.filePath == original.filePath).single;
+        expect(saved.downloadSeqStart, 5);
+        expect(saved.downloadSeqEnd, 65);
+        expect([65, 66], contains(seq));
+        if (seq == 65) {
+          expect(rows, hasLength(1));
+          expect(card.positioned, List.generate(60, (i) => i + 5));
+          expect(await file.readAsBytes(), bytes);
+        }
+        if (seq == 66) {
+          final tail = rows.where((r) => r.downloadSeqStart == 65 && r.downloadSeqEnd == 66).single;
+          final f = File((await Wal.getFilePath(tail.filePath))!);
+          expect(
+              await walFileManagerCustodyValidator(CustodyWalRef(
+                  fileName: tail.filePath!,
+                  bytes: await f.length(),
+                  frames: tail.totalFrames,
+                  fileSha256: tail.fileSha256,
+                  ownerUid: tail.ownerUid,
+                  downloadRingId: 42,
+                  downloadDeviceId: tail.device,
+                  downloadSeqStart: 65,
+                  downloadSeqEnd: 66)),
+              isTrue);
+        }
+        expect(
+            await walFileManagerCustodyValidator(CustodyWalRef(
+                fileName: saved.filePath!,
+                bytes: bytes.length,
+                frames: saved.totalFrames,
+                fileSha256: saved.fileSha256,
+                ownerUid: saved.ownerUid,
+                downloadRingId: 42,
+                downloadDeviceId: saved.device,
+                downloadSeqStart: 5,
+                downloadSeqEnd: 65)),
+            isTrue);
+      };
+      final startGen = local.sessionGeneration;
+      if (mode == 'change uid') {
+        SharedPreferencesUtil().uid = 'new-owner';
+        expect(SharedPreferencesUtil().uid, 'new-owner');
+      }
+      if (mode == 'same uid new session') {
+        local.clearUserData();
+        await local.loadForOnDeviceWorker();
+        expect(local.sessionGeneration, greaterThan(startGen));
+        expect(SharedPreferencesUtil().uid, 'owner');
+      }
+      if (mode == 'same uid rehydrate') {
+        local.clearUserData();
+        await local.rehydrateForCurrentUser();
+        expect(local.sessionGeneration, greaterThan(startGen));
+        expect(SharedPreferencesUtil().uid, 'owner');
+      }
+      if (mode == 'change ring') {
+        card.ringInfo = _info(writeSeq: 66, caps: card.caps, ringId: 43);
+      }
+      if (mode == 'change ring' ||
+          mode == 'same uid new session' ||
+          mode == 'same uid rehydrate' ||
+          mode == 'change uid') card.readError = StateError('new nonpositioned bulk request intentionally refused');
+      if (mode == 'cancel while promoting') onWrite = sync.cancelSync;
+      if (mode == 'failed index save')
+        onWrite = () {
+          throw StateError('position update refused');
+        };
+      if (mode == 'rotate epoch during promotion')
+        onWrite = () {
+          card.custodyEpochValue = 9;
+        };
+      card.uncertain = mode.startsWith('unknown ACK');
+      card.applied = mode == 'unknown ACK applied';
+      final retry = sync.syncWal(wal: wal);
+      if (mode != 'matching' && mode != 'unknown ACK applied') {
+        await expectLater(retry, throwsException);
+        expect(card.advances, isEmpty);
+        expect(card.ringInfo.readSeq, 5);
+        expect(wal.status, isNot(WalStatus.synced));
+        if (mode == 'byte mismatch') expect(card.positioned, [5]);
+        if (mode == 'change uid' ||
+            mode == 'same uid new session' ||
+            mode == 'same uid rehydrate' ||
+            mode == 'change ring') expect(card.positioned, isEmpty);
+        if (mode == 'failed index save' || mode.contains('promotion') || mode == 'cancel while promoting') {
+          expect(hookCalls, greaterThan(0));
+          expect(card.positioned, List.generate(60, (i) => i + 5));
+        }
+        if (mode == 'unknown ACK not applied') {
+          expect(card.unknownAttempts, [65]);
+          expect(card.positioned, List.generate(60, (i) => i + 5));
+        } else {
+          expect(card.order.where((e) => e.startsWith('ack:')), isEmpty);
+        }
+      } else {
+        await retry.timeout(const Duration(seconds: 30));
+        expect(card.advances.map((a) => a.seq).toList(), [65, 66]);
+        expect(card.advances.every((a) => a.epoch == 8 && a.ringId == 42), isTrue);
+        expect(card.positioned, List.generate(61, (i) => i + 5));
+        expect(card.order.indexOf('info:65'), greaterThan(card.order.indexOf('ack:65')));
+        expect(card.order.indexOf('read:65'), greaterThan(card.order.indexOf('info:65')));
+        expect(card.order.indexOf('info:66'), greaterThan(card.order.indexOf('ack:66')));
+        expect(wal.status, WalStatus.synced);
+        expect(card.ringInfo.readSeq, 66);
+      }
+      final after = await WalFileManager.loadIndexedWals();
+      expect(after.where((row) => row.filePath == original.filePath), hasLength(1));
+      final ok = mode == 'matching' || mode == 'unknown ACK applied';
+      expect(after, hasLength(ok ? 2 : 1));
+      if (!ok && mode != 'unknown ACK not applied') expect(after.single.downloadSeqStart, isNull);
+      expect(await file.readAsBytes(), bytes);
+    }, timeout: const Timeout(Duration(seconds: 45)));
+  }
+
+  for (final fault in ['none', 'epoch', 'damaged file', 'changed owner', 'lost again']) {
+    test('uncertain ACK revalidation: $fault', () async {
+      final newConnection = fault == 'epoch';
+      const mode = 'unknown ACK not applied';
+      await WalFileManager.init();
+      await WalFileManager.saveWals([]);
+      final gate = Completer<void>();
+      final entered = Completer<void>();
+      var hookCalls = 0;
+      void Function()? onWrite;
+      final local = LocalWalSyncImpl(_Listener(),
+          freeDiskBytes: () async => 1 << 36,
+          persistWals: (rows) async {
+            if (!entered.isCompleted && rows.any((row) => row.filePath != null)) {
+              entered.complete();
+              await gate.future;
+            }
+            if (onWrite != null && rows.any((r) => r.downloadSeqStart == 5) && hookCalls++ == 0) onWrite!();
+            await WalFileManager.saveWals(rows);
+          });
+      await local.loadForOnDeviceWorker();
+      final card = _ReconnectCard()..mismatch = mode == 'byte mismatch';
+      final wal = ringWal(records: 61);
+      final sync = syncWith(local, card, wal, productionValidation: true);
+      addTearDown(() async {
+        if (!gate.isCompleted) gate.complete();
+        await sync.stop();
+        await card.controller.close();
+      });
+      card.payload = _record(frameSizes: List.filled(100, 1));
+      final interrupted = sync.syncWal(wal: wal);
+      final firstResult = expectLater(interrupted, throwsException);
+      await card.readReady.timeout(const Duration(seconds: 5));
+      card.emit(_readBegin(5, 61));
+      for (var i = 0; i < 60; i++) {
+        card.emit(card.payload);
+      }
+      await entered.future.timeout(const Duration(seconds: 10));
+      card.custodyEpochValue = 8;
+      sync.cancelSync();
+      gate.complete();
+      await firstResult;
+      final before = await WalFileManager.loadIndexedWals();
+      expect(before, hasLength(1));
+      final original = before.single;
+      expect(original.downloadSeqStart, isNull);
+      final file = File((await Wal.getFilePath(original.filePath))!);
+      final bytes = await file.readAsBytes();
+      expect(sha256.convert(bytes).toString(), original.fileSha256);
+      expect(card.advances, isEmpty);
+      card.inspectRelease = (seq) async {
+        final rows = await WalFileManager.loadIndexedWals();
+        final saved = rows.where((row) => row.filePath == original.filePath).single;
+        expect(saved.downloadSeqStart, 5);
+        expect(saved.downloadSeqEnd, 65);
+        expect([65, 66], contains(seq));
+        if (seq == 65) {
+          expect(rows, hasLength(1));
+          expect(card.positioned, List.generate(60, (i) => i + 5));
+          expect(await file.readAsBytes(), bytes);
+        }
+        if (seq == 66) {
+          final tail = rows.where((r) => r.downloadSeqStart == 65 && r.downloadSeqEnd == 66).single;
+          final f = File((await Wal.getFilePath(tail.filePath))!);
+          expect(
+              await walFileManagerCustodyValidator(CustodyWalRef(
+                  fileName: tail.filePath!,
+                  bytes: await f.length(),
+                  frames: tail.totalFrames,
+                  fileSha256: tail.fileSha256,
+                  ownerUid: tail.ownerUid,
+                  downloadRingId: 42,
+                  downloadDeviceId: tail.device,
+                  downloadSeqStart: 65,
+                  downloadSeqEnd: 66)),
+              isTrue);
+        }
+        expect(
+            await walFileManagerCustodyValidator(CustodyWalRef(
+                fileName: saved.filePath!,
+                bytes: bytes.length,
+                frames: saved.totalFrames,
+                fileSha256: saved.fileSha256,
+                ownerUid: saved.ownerUid,
+                downloadRingId: 42,
+                downloadDeviceId: saved.device,
+                downloadSeqStart: 5,
+                downloadSeqEnd: 65)),
+            isTrue);
+      };
+      final startGen = local.sessionGeneration;
+      if (mode == 'change uid') {
+        SharedPreferencesUtil().uid = 'new-owner';
+        expect(SharedPreferencesUtil().uid, 'new-owner');
+      }
+      if (mode == 'same uid new session') {
+        local.clearUserData();
+        await local.loadForOnDeviceWorker();
+        expect(local.sessionGeneration, greaterThan(startGen));
+        expect(SharedPreferencesUtil().uid, 'owner');
+      }
+      if (mode == 'change ring') {
+        card.ringInfo = _info(writeSeq: 66, caps: card.caps, ringId: 43);
+      }
+      if (mode == 'change ring' || mode == 'same uid new session' || mode == 'change uid')
+        card.readError = StateError('new nonpositioned bulk request intentionally refused');
+      if (mode == 'cancel while promoting') onWrite = sync.cancelSync;
+      if (mode == 'failed index save')
+        onWrite = () {
+          throw StateError('position update refused');
+        };
+      if (mode == 'rotate epoch during promotion')
+        onWrite = () {
+          card.custodyEpochValue = 9;
+        };
+      card.uncertain = mode.startsWith('unknown ACK');
+      card.applied = mode == 'unknown ACK applied';
+      final retry = sync.syncWal(wal: wal);
+      await expectLater(retry, throwsException);
+      expect(card.unknownAttempts, [65]);
+      expect(card.advances, isEmpty);
+      expect(card.ringInfo.readSeq, 5);
+      final saved = (await WalFileManager.loadIndexedWals()).single;
+      expect(saved.filePath, original.filePath);
+      expect(saved.downloadSeqStart, 5);
+      expect(saved.downloadSeqEnd, 65);
+      expect(await file.readAsBytes(), bytes);
+      if (newConnection) {
+        custodies.last.endConnection('devkit-1', 8);
+        card.custodyEpochValue = 9;
+      }
+      card.uncertain = false;
+      if (fault == 'damaged file' || fault == 'changed owner' || fault == 'lost again') {
+        if (fault == 'damaged file') {
+          final changed = List<int>.of(bytes);
+          changed[4] ^= 1;
+          await file.writeAsBytes(changed, flush: true);
+        }
+        if (fault == 'changed owner') {
+          SharedPreferencesUtil().uid = 'other';
+          expect(SharedPreferencesUtil().uid, 'other');
+        }
+        if (fault == 'lost again') card.uncertain = true;
+        final attempts = card.order.where((s) => s.startsWith('ack:')).length;
+        await expectLater(sync.syncWal(wal: wal), throwsException);
+        expect(card.ringInfo.readSeq, 5);
+        expect(card.advances, isEmpty);
+        expect(card.order.where((s) => s.startsWith('ack:')).length, attempts + (fault == 'lost again' ? 1 : 0));
+        expect(await WalFileManager.loadIndexedWals(), hasLength(1));
+        expect(wal.status, isNot(WalStatus.synced));
+        return;
+      }
+      await sync.syncWal(wal: wal).timeout(const Duration(seconds: 30));
+      expect(wal.status, WalStatus.synced);
+      expect(card.advances.map((a) => a.seq), [65, 66]);
+      expect(card.order.indexOf('info:65'), lessThan(card.order.indexOf('read:65')));
+      expect(card.order.indexOf('info:65'), greaterThan(card.order.lastIndexOf('ack:65')));
+      expect(card.ringInfo.readSeq, 66);
+      expect(await file.readAsBytes(), bytes);
+      final after = await WalFileManager.loadIndexedWals();
+      expect(after, hasLength(2));
+      expect(after.where((r) => r.filePath == original.filePath), hasLength(1));
+    }, timeout: const Timeout(Duration(seconds: 45)));
+  }
+
+  test('R16 DONE behind stalled index hits persistence deadline and keeps owner until settle', () async {
+    final card = _FakeRingDevice(
+        ringInfo: _info(writeSeq: 66, caps: RingProtocol.capMaskV1, ringId: 42), caps: RingProtocol.capMaskV1);
+    final local = _FakeLocalSync()..indexGate = Completer<void>();
+    final wal = ringWal(records: 61);
+    void Function()? deadline;
+    final sync = syncWith(local, card, wal, persistenceTimer: (duration, callback) {
+      if (duration == const Duration(seconds: 45)) deadline = callback;
+      return Timer(duration, callback);
+    });
+    final pending = sync.syncWal(wal: wal);
+    final checked = expectLater(pending, throwsException);
+    await card.readReady;
+    card.emit(_readBegin(5, 61));
+    for (var i = 0; i < 60; i++) {
+      card.emit(_record(frameSizes: List.filled(100, 1)));
+    }
+    await until(() => local.indexAttempts == 1);
+    card.emit(_done(0, 65));
+    await Future<void>.delayed(Duration.zero);
+    expect(deadline, isNotNull);
+    deadline!();
+    await until(() => card.stopCalls > 0);
+    expect(card.advances, isEmpty, reason: 'a pending index is never proof');
+    await expectLater(sync.syncWal(wal: wal), throwsStateError);
+    expect(card.reads, [5]);
+    local.indexGate!.complete();
+    await checked;
+    expect(sync.isSyncing, isFalse);
+    await card.controller.close();
+    await sync.stop();
+  }, skip: !ringDrainRecoveryEnabled);
+
+  test('mixed empty and audio records preserve their source indices through disk and upload', () async {
+    final card = _FakeRingDevice(
+        ringInfo: _info(writeSeq: 8, caps: RingProtocol.capMaskV1, ringId: 42), caps: RingProtocol.capMaskV1);
+    final local = _FakeLocalSync();
+    final wal = ringWal(records: 3);
+    final sync = syncWith(local, card, wal);
+    final pending = sync.syncWal(wal: wal);
+    await card.readReady;
+    card.emit(_readBegin(5, 3));
+    card.emit(_record(frameSizes: [8, 4]));
+    card.emit(_record(frameSizes: []));
+    card.emit(_record(frameSizes: [12]));
+    card.emit(_done(0, 8));
+    await pending;
+    final saved = Wal.fromJson(local.added.single.toJson());
+    final file = File((await Wal.getFilePath(saved.filePath))!);
+    final claim = jsonDecode(captureEvidenceUploadHeader([saved], [file])!)['files'].single;
+    expect(claim['position']['counts'], [2, 0, 1]);
+    expect(claim['position']['seq'], 5);
+    expect(claim['position']['sha256'], sha256.convert(await file.readAsBytes()).toString());
+    expect(saved.recordingSessionId, isNull);
+    await card.controller.close();
+    await sync.stop();
+  }, skip: !ringDrainRecoveryEnabled);
+
+  test('R16 empty records wait for a durable indexed marker before ADVANCE', () async {
+    final card =
+        _FakeRingDevice(ringInfo: _info(caps: RingProtocol.capMaskV1, ringId: 42), caps: RingProtocol.capMaskV1);
+    final local = _FakeLocalSync()..indexGate = Completer<void>();
+    final wal = ringWal();
+    final sync = syncWith(local, card, wal);
+    final pending = sync.syncWal(wal: wal);
+    await card.readReady;
+    card.emit(_readBegin(5, 1));
+    card.emit(_record(frameSizes: []));
+    card.emit(_done(0, 6));
+    await until(() => local.indexAttempts == 1);
+    expect(card.advances, isEmpty);
+    final markerFiles = tempDir.listSync().whereType<File>().where((f) => f.path.endsWith('.ring-empty'));
+    expect(markerFiles, hasLength(1));
+    local.indexGate!.complete();
+    await pending;
+    expect(local.added.single.totalFrames, 0);
+    expect(Wal.fromJson(local.added.single.toJson()).ringPosition!.counts, [0]);
+    expect(local.added.single.status, WalStatus.synced);
+    expect(local.added.single.fileSha256, hasLength(64));
+    expect(card.advances.single.seq, 6);
+    await card.controller.close();
+    await sync.stop();
+  }, skip: !ringDrainRecoveryEnabled);
+
+  test('cancel during index save stops read, settles exact tail, and retains all unconfirmed audio without an ACK',
+      () async {
+    final card = _FakeRingDevice(
+        ringInfo: _info(writeSeq: 66, caps: RingProtocol.capMaskV1, ringId: 42), caps: RingProtocol.capMaskV1);
+    final local = _FakeLocalSync()..indexGate = Completer<void>();
+    final wal = ringWal(records: 61);
+    final sync = syncWith(local, card, wal);
+    final pending = sync.syncWal(wal: wal);
+    final checked = expectLater(pending, throwsException);
+    await card.readReady;
+    card.emit(_readBegin(5, 61));
+    for (var i = 0; i < 60; i++) {
+      card.emit(_record(frameSizes: List.filled(100, 1)));
+    }
+    await until(() => local.indexAttempts == 1);
+    sync.cancelSync();
+    await until(() => card.stopCalls > 0);
+    expect(sync.isSyncing, isTrue);
+    await expectLater(sync.syncWal(wal: wal), throwsStateError);
+    expect(card.reads, [5]);
+    local.indexGate!.complete();
+    await checked;
+    // No DONE or corroboration: cancelling forbids a release on this pass.
+    expect(card.advances, isEmpty);
+    expect(card.ringInfo.readSeq, 5);
+    expect(local.added, hasLength(1));
+    final saved = Wal.fromJson(local.added.single.toJson());
+    expect(saved.ringPosition, isNull);
+    expect(saved.downloadSeqStart, isNull);
+    expect(saved.totalFrames, 6000);
+    final bytes = await File((await Wal.getFilePath(saved.filePath))!).readAsBytes();
+    expect(bytes, List.generate(6000, (_) => [1, 0, 0, 0, 0xAB]).expand((f) => f));
+    expect(sync.isSyncing, isFalse);
+    await card.controller.close();
+    await sync.stop();
+  }, skip: !ringDrainRecoveryEnabled);
+
+  test('cancel with one proven window keeps its ACK and the exact saved tail without releasing that tail', () async {
+    await WalFileManager.init();
+    await WalFileManager.saveWals([]);
+    final entered = Completer<void>(), gate = Completer<void>();
+    final local = LocalWalSyncImpl(_Listener(),
+        freeDiskBytes: () async => 1 << 36,
+        persistWals: (rows) async {
+          if (!entered.isCompleted && rows.any((r) => r.downloadSeqStart == 64)) {
+            entered.complete();
+            await gate.future;
+          }
+          await WalFileManager.saveWals(rows);
+        });
+    await local.loadForOnDeviceWorker();
+    final card = _FakeRingDevice(
+        ringInfo: _info(writeSeq: 68, caps: RingProtocol.capMaskV1, ringId: 42), caps: RingProtocol.capMaskV1);
+    final wal = ringWal(records: 63);
+    final sync = syncWith(local, card, wal, productionValidation: true)..testWindowRecords = 59;
+    addTearDown(() async {
+      if (!gate.isCompleted) gate.complete();
+      await sync.stop();
+      await card.controller.close();
+    });
+    final ended = expectLater(sync.syncWal(wal: wal), throwsException);
+    final payload = _record(frameSizes: List.filled(100, 1));
+    await card.readReady;
+    card.emit(_readBegin(5, 59));
+    for (var i = 0; i < 59; i++) {
+      card.emit(payload);
+    }
+    card.emit(_done(0, 64));
+    await until(() => card.reads.length == 2);
+    expect(card.advances.map((r) => r.seq), [64]);
+    expect(card.ringInfo.readSeq, 64);
+    expect(wal.status, isNot(WalStatus.synced));
+    card.emit(_readBegin(64, 4));
+    for (var i = 0; i < 4; i++) {
+      card.emit(payload);
+    }
+    card.emit(_done(0, 68));
+    await entered.future.timeout(const Duration(seconds: 8));
+    sync.cancelSync();
+    await until(() => card.stopCalls > 0);
+    expect(sync.isSyncing, isTrue);
+    await expectLater(sync.syncWal(wal: wal), throwsStateError);
+    gate.complete();
+    await ended;
+    expect(card.advances.map((r) => r.seq), [64]);
+    expect(card.ringInfo.readSeq, 64);
+    expect(sync.isSyncing, isFalse);
+    expect(wal.status, isNot(WalStatus.synced));
+    final rows = await WalFileManager.loadIndexedWals();
+    expect(rows.length, 2);
+    for (final row in rows) {
+      final data = await File((await Wal.getFilePath(row.filePath))!).readAsBytes();
+      expect(sha256.convert(data).toString(), row.fileSha256);
+      expect(data, List.generate(row.downloadSeqStart == 5 ? 5900 : 400, (_) => [1, 0, 0, 0, 0xAB]).expand((v) => v));
+    }
+  }, skip: !ringDrainRecoveryEnabled);
+
+  test('old-epoch disk completion is corroborated before the next backlog READ, with no second audio file', () async {
+    await WalFileManager.init();
+    await WalFileManager.saveWals([]);
+    final gate = Completer<void>();
+    final entered = Completer<void>();
+
+    final local = LocalWalSyncImpl(_Listener(),
+        freeDiskBytes: () async => 1 << 36,
+        persistWals: (rows) async {
+          if (!entered.isCompleted && rows.any((row) => row.filePath != null)) {
+            entered.complete();
+            await gate.future;
+          }
+
+          await WalFileManager.saveWals(rows);
+        });
+    await local.loadForOnDeviceWorker();
+    final card = _ReconnectCard()..mismatch = false;
+    final wal = ringWal(records: 61);
+    final sync = syncWith(local, card, wal, productionValidation: true);
+    addTearDown(() async {
+      if (!gate.isCompleted) gate.complete();
+      await sync.stop();
+      await card.controller.close();
+    });
+    card.payload = _record(frameSizes: List.filled(100, 1));
+    final interrupted = sync.syncWal(wal: wal);
+    final firstResult = expectLater(interrupted, throwsException);
+    await card.readReady.timeout(const Duration(seconds: 5));
+    card.emit(_readBegin(5, 61));
+    for (var i = 0; i < 60; i++) {
+      card.emit(card.payload);
+    }
+    await entered.future.timeout(const Duration(seconds: 10));
+    custodies.last.endConnection('devkit-1', 7);
+    card.custodyEpochValue = 8;
+    sync.cancelSync();
+    gate.complete();
+    await firstResult;
+    final before = await WalFileManager.loadIndexedWals();
+    expect(before, hasLength(1));
+    final original = before.single;
+    expect(original.downloadSeqStart, isNull);
+    final file = File((await Wal.getFilePath(original.filePath))!);
+    final bytes = await file.readAsBytes();
+    expect(sha256.convert(bytes).toString(), original.fileSha256);
+    expect(card.advances, isEmpty);
+    card.inspectRelease = (seq) async {
+      final rows = await WalFileManager.loadIndexedWals();
+      final saved = rows.where((row) => row.filePath == original.filePath).single;
+      expect(saved.downloadSeqStart, 5);
+      expect(saved.downloadSeqEnd, 65);
+      expect([65, 66], contains(seq));
+      if (seq == 65) {
+        expect(rows, hasLength(1));
+        expect(card.positioned, List.generate(60, (i) => i + 5));
+        expect(await file.readAsBytes(), bytes);
+      }
+      if (seq == 66) {
+        final tail = rows.where((r) => r.downloadSeqStart == 65 && r.downloadSeqEnd == 66).single;
+        final f = File((await Wal.getFilePath(tail.filePath))!);
+        expect(
+            await walFileManagerCustodyValidator(CustodyWalRef(
+                fileName: tail.filePath!,
+                bytes: await f.length(),
+                frames: tail.totalFrames,
+                fileSha256: tail.fileSha256,
+                ownerUid: tail.ownerUid,
+                downloadRingId: 42,
+                downloadDeviceId: tail.device,
+                downloadSeqStart: 65,
+                downloadSeqEnd: 66)),
+            isTrue);
+      }
+      expect(
+          await walFileManagerCustodyValidator(CustodyWalRef(
+              fileName: saved.filePath!,
+              bytes: bytes.length,
+              frames: saved.totalFrames,
+              fileSha256: saved.fileSha256,
+              ownerUid: saved.ownerUid,
+              downloadRingId: 42,
+              downloadDeviceId: saved.device,
+              downloadSeqStart: 5,
+              downloadSeqEnd: 65)),
+          isTrue);
+    };
+    await sync.syncWal(wal: wal).timeout(const Duration(seconds: 30));
+    expect(card.advances.map((a) => a.seq), [65, 66]);
+    expect(card.advances.every((a) => a.epoch == 8 && a.ringId == 42), isTrue);
+    expect(card.positioned, List.generate(61, (i) => i + 5));
+    expect(card.order.indexOf('info:65'), greaterThan(card.order.indexOf('ack:65')));
+    expect(card.order.indexOf('read:65'), greaterThan(card.order.indexOf('info:65')));
+    final rows = await WalFileManager.loadIndexedWals();
+    expect(rows, hasLength(2));
+    expect(rows.where((r) => r.filePath == original.filePath), hasLength(1));
+    expect(await file.readAsBytes(), bytes);
+    expect(rows.where((r) => r.downloadSeqStart == 65).single.totalFrames, 100);
+    expect(wal.status, WalStatus.synced);
+  }, skip: !ringDrainRecoveryEnabled);
+
+  test('a proven downloaded island is skipped while the missing prefix alone creates a file', () async {
+    final card = _FakeRingDevice(
+        ringInfo: _info(writeSeq: 8, caps: RingProtocol.capMaskV1, ringId: 42), caps: RingProtocol.capMaskV1);
+    final local = _FakeLocalSync();
+    final wal = ringWal(records: 3);
+    final sync = syncWith(local, card, wal);
+    final custody = custodies.last;
+    await custody.beginConnection('devkit-1', 7, card.ringInfo);
+    await File('${tempDir.path}/existing.bin').writeAsBytes([1, 17], flush: true);
+    await custody.recordDurableRingRange(
+        'devkit-1', 7, 42, 6, 8, [const CustodyWalRef(fileName: 'existing.bin', bytes: 2, frames: 1)]);
+    final pending = sync.syncWal(wal: wal);
+    await card.readReady;
+    expect(card.advances, isEmpty, reason: 'no proof for [5,6)');
+    card.emit(_readBegin(5, 3));
+    for (var i = 0; i < 3; i++) {
+      card.emit(_record());
+    }
+    card.emit(_done(0, 8));
+    await pending;
+    expect(local.added, hasLength(1));
+    expect(local.added.single.totalFrames, 1, reason: 'already indexed [6,8) is not written again');
+    expect(card.advances.last.seq, 8);
+    await card.controller.close();
+    await sync.stop();
+  }, skip: !ringDrainRecoveryEnabled);
+
+  test('R16 a same-length replacement after READ admission is written again rather than skipped', () async {
+    final card = _FakeRingDevice(
+        ringInfo: _info(writeSeq: 7, caps: RingProtocol.capMaskV1, ringId: 42), caps: RingProtocol.capMaskV1);
+    final local = _FakeLocalSync();
+    final wal = ringWal(records: 2);
+    final sync = syncWith(local, card, wal);
+    final custody = PendantRingCustody(
+        store: PendantCustodyStore(directoryProvider: () async => Directory('${tempDir.path}/real_custody')));
+    custodies.add(custody);
+    sync.testCustody = custody;
+    final file = File('${tempDir.path}/island.bin');
+    await file.writeAsBytes([1, 17], flush: true);
+    final indexed = Wal(
+        codec: BleAudioCodec.opus,
+        timerStart: 1000,
+        seconds: 1,
+        totalFrames: 1,
+        filePath: 'island.bin',
+        storage: WalStorage.disk,
+        status: WalStatus.miss,
+        ownerUid: 'owner',
+        device: 'devkit-1',
+        downloadRingId: 42,
+        downloadSeqStart: 6,
+        downloadSeqEnd: 7,
+        downloadFileBytes: 2,
+        fileSha256: sha256.convert([1, 17]).toString());
+    await WalFileManager.init();
+    await WalFileManager.saveWals([indexed]);
+    final pending = sync.syncWal(wal: wal);
+    // Fake index writer below does not update the real index, so no final ACK.
+    final checked = expectLater(pending, throwsException);
+    await card.readReady;
+    await file.writeAsBytes([1, 18], flush: true);
+    card.emit(_readBegin(5, 2));
+    card.emit(_record());
+    card.emit(_record());
+    card.emit(_done(0, 7));
+    await checked;
+    expect(local.added.single.totalFrames, 2,
+        reason: 'hash revalidation discarded stale duplicate-suppression authority');
+    expect(card.advances, isEmpty);
+    await card.controller.close();
+    await sync.stop();
+  }, skip: !ringDrainRecoveryEnabled);
+
+  test('31 minutes of an owned read never abandons its completion future', () {
+    fakeAsync((time) {
+      final done = Completer<bool>();
+      bool? result;
+      waitForRingRead(done.future).then((value) => result = value);
+      time.elapse(const Duration(minutes: 31));
+      expect(result, isNull, reason: 'the reader DATA-silence watchdog owns cancellation, not elapsed total time');
+      done.complete(false); // the same completion used by cancel / silence / EOF
+      time.flushMicrotasks();
+      expect(result, isFalse);
+    });
+  }, skip: !ringDrainRecoveryEnabled);
+
+  test('custody decoder keeps a terminal exact-fit frame and refuses truncated nonzero tails', () {
+    expect(decodeCustodyRingAudio([2, 17, 18]), [
+      [17, 18]
+    ]);
+    expect(decodeCustodyRingAudio([1, 17, 0, 0]), [
+      [17]
+    ]);
+    expect(decodeCustodyRingAudio(List.filled(440, 0)), isEmpty);
+    expect(() => decodeCustodyRingAudio([1, 17, 2, 18]), throwsFormatException);
+    expect(() => decodeCustodyRingAudio([1]), throwsFormatException);
+  });
+
+  test('fielded CV1 framing drains across a carried frame without treating stale bytes as audio', () async {
+    final card = _FakeRingDevice(ringInfo: _info(writeSeq: 7));
+    final local = _FakeLocalSync();
+    final wal = ringWal(records: 2);
+    final sync = syncWith(local, card, wal, firmwareRevision: '3.0.21');
+    addTearDown(() async {
+      await sync.stop();
+      await card.controller.close();
+    });
+
+    final pending = sync.syncWal(wal: wal);
+    await card.readReady;
+    final first = _record(frameSizes: [100, 100, 100, 100]);
+    // v3.0.21's write_to_storage emits the leading length of the carried
+    // frame, followed by untouched bytes from the reusable storage buffer.
+    const marker = 1 + 4 + 4 * 101;
+    first[marker] = 50;
+    first.fillRange(marker + 1, first.length, 0xA5);
+    final second = _record(frameSizes: [50]);
+    card.emit(_readBegin(5, 2));
+    card.emit([...first, ...second.sublist(1, 51)]);
+    card.emit([RingProtocol.notifyData, ...second.sublist(51)]);
+    card.emit(_done(0, 7));
+    await pending;
+
+    expect(card.advances.single.seq, 7);
+    expect(local.added.single.totalFrames, 5);
+    final path = (await Wal.getFilePath(local.added.single.filePath))!;
+    expect(await File(path).readAsBytes(), [
+      for (var i = 0; i < 4; i++) ...[100, 0, 0, 0, ...List<int>.filled(100, 0xAB)],
+      50,
+      0,
+      0,
+      0,
+      ...List<int>.filled(50, 0xAB),
+    ]);
+  }, skip: !ringDrainRecoveryEnabled);
+
+  test('fielded CV1 may finish with an overflow marker before the carried frame is committed', () async {
+    final card = _FakeRingDevice(ringInfo: _info());
+    final local = _FakeLocalSync();
+    final wal = ringWal();
+    final sync = syncWith(local, card, wal, firmwareRevision: '3.0.20');
+    addTearDown(() async {
+      await sync.stop();
+      await card.controller.close();
+    });
+
+    final pending = sync.syncWal(wal: wal);
+    await card.readReady;
+    final terminal = _record(frameSizes: [80, 80, 80, 80, 80]);
+    terminal[5 + 5 * 81] = 34; // The claimed frame ends at byte 440, but is not present.
+    card.emit(_readBegin(5, 1));
+    card.emit(terminal);
+    card.emit(_done(0, 6));
+    await pending;
+    expect(card.advances.single.seq, 6);
+    expect(local.added.single.totalFrames, 5);
+  }, skip: !ringDrainRecoveryEnabled);
+
+  test('strict CV1 framing accepts complete data up to the reserved final byte', () async {
+    final card = _FakeRingDevice(ringInfo: _info());
+    final local = _FakeLocalSync();
+    final wal = ringWal();
+    final sync = syncWith(local, card, wal, firmwareRevision: '3.0.24');
+    addTearDown(() async {
+      await sync.stop();
+      await card.controller.close();
+    });
+
+    final pending = sync.syncWal(wal: wal);
+    await card.readReady;
+    card.emit(_readBegin(5, 1));
+    card.emit(_record(frameSizes: [80, 80, 80, 80, 80, 33]));
+    card.emit(_done(0, 6));
+    await pending;
+    expect(card.advances.single.seq, 6);
+    expect(local.added.single.totalFrames, 6);
+  }, skip: !ringDrainRecoveryEnabled);
+
+  for (final markerLength in [34, 35]) {
+    test('migrated marker length $markerLength cannot create custody even with matching successor', () async {
+      final card = _FakeRingDevice(
+          ringInfo: _info(writeSeq: 7, caps: RingProtocol.capMaskV1, ringId: 42), caps: RingProtocol.capMaskV1);
+      final local = _FakeLocalSync();
+      final wal = ringWal(records: 2);
+      final sync = syncWith(local, card, wal, firmwareRevision: '3.0.24');
+      addTearDown(() async {
+        await sync.stop();
+        await card.controller.close();
+      });
+
+      final pending = expectLater(sync.syncWal(wal: wal), throwsException);
+      await card.readReady;
+      final ambiguous = _record(frameSizes: [80, 80, 80, 80, 80]);
+      ambiguous[5 + 5 * 81] = markerLength; // Stale tail ends in zero by coincidence.
+      card.emit(_readBegin(5, 2));
+      card.emit(ambiguous);
+      card.emit(_record(frameSizes: [markerLength]));
+      card.emit(_done(0, 7));
+      await pending;
+      expect(card.advances, isEmpty);
+      expect(local.added, isEmpty);
+    }, skip: !ringDrainRecoveryEnabled);
+  }
+
+  test('only automatic reads at the same position and connection are paced after malformed DATA', () async {
+    final card = _FakeRingDevice(ringInfo: _info());
+    final wal = ringWal();
+    var now = DateTime.utc(2026, 11, 30);
+    final sync = syncWith(_FakeLocalSync(), card, wal, firmwareRevision: '3.0.24', clock: () => now)
+      ..independentDiscovery = true;
+    addTearDown(() async {
+      await sync.stop();
+      await card.controller.close();
+    });
+
+    final firstRead = sync.syncAll();
+    await card.readReady;
+    final malformed = _record();
+    malformed[malformed.length - 1] = 1;
+    card.emit(_readBegin(5, 1));
+    card.emit(malformed);
+    await firstRead;
+    expect(card.reads, [5]);
+
+    card.readError = StateError('bench read ends immediately');
+    await sync.syncAll();
+    expect(card.reads, [5], reason: 'repeat at same position is paced');
+    await sync.syncAll(manual: true);
+    expect(card.reads, [5, 5], reason: 'explicit retry bypasses pacing');
+    card.custodyEpochValue++;
+    await sync.syncAll();
+    expect(card.reads, [5, 5, 5], reason: 'another connection is independently eligible');
+    card.custodyEpochValue--;
+    now = now.add(const Duration(minutes: 1));
+    await sync.syncAll();
+    expect(card.reads, [5, 5, 5, 5], reason: 'the cooldown expires');
+  }, skip: !ringDrainRecoveryEnabled);
+
+  test('malformed ring tail retains the record and never creates reclaim proof', () async {
+    final card =
+        _FakeRingDevice(ringInfo: _info(caps: RingProtocol.capMaskV1, ringId: 42), caps: RingProtocol.capMaskV1);
+    final local = _FakeLocalSync();
+    final wal = ringWal();
+    final sync = syncWith(local, card, wal);
+    final pending = sync.syncWal(wal: wal);
+    final checked = expectLater(pending, throwsException);
+    await card.readReady;
+    card.emit(_readBegin(5, 1));
+    final bad = _record();
+    bad[bad.length - 1] = 2; // claims two bytes beyond the record boundary
+    card.emit(bad);
+    card.emit(_done(0, 6));
+    await checked;
+    expect(card.advances, isEmpty);
+    expect(local.added, isEmpty);
+    await card.controller.close();
+    await sync.stop();
+  }, skip: !ringDrainRecoveryEnabled);
+
+  test('kill switch OFF retains the original 30-minute read timeout', () {
+    fakeAsync((time) {
+      final done = Completer<bool>();
+      Object? error;
+      waitForRingRead(done.future).then((_) {}, onError: (Object value) {
+        error = value;
+      });
+      time.elapse(const Duration(minutes: 30));
+      expect(error, isA<TimeoutException>());
+      done.complete(false);
+      time.flushMicrotasks();
+    });
+  }, skip: ringDrainRecoveryEnabled);
+
+  test('disconnected connection lookup defers without starting a read or completing the virtual row', () async {
+    final wal = ringWal();
+    final sync = RingStorageSyncImpl(_Listener(), connectionResolver: (_) async => null);
+    sync.setLocalSync(_FakeLocalSync());
+    sync.setDevice(BtDevice(id: 'devkit-1', name: 'Omi', type: DeviceType.omi, rssi: -40));
+    sync.testWals = [wal];
+    await sync.syncAll();
+    expect(wal.status, WalStatus.miss);
+    expect(sync.isSyncing, isFalse);
+    await sync.stop();
+  }, skip: !ringDrainRecoveryEnabled);
 }

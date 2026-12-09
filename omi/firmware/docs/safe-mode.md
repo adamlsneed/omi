@@ -17,6 +17,14 @@ gesture deliberate:
   so the next wake boots normally. The normal long-press power-off waits for
   release before arming the wake interrupt, so a still-held button cannot
   immediately wake the pendant.
+- Orderly System OFF (normal and SAFE) also arms `VIN_DETECT` (`P1.06`) when
+  the button is not jammed: physical high when off the dock, physical low when
+  already docked. A pure `RESETREAS.OFF` wake where only `P1.06` latched
+  bypasses SAFE trial/boot-count mutation, shows a single brief dim green
+  acknowledgment (~300 ms at 10% PWM) on insertion (or stays dark on undock),
+  cuts SD/SPI3 power (`P1.10`/`P1.11`/`spi3`), and returns to System OFF. Any
+  button latch, button press during the indicator, crash/pin/POR reset, or
+  pending recovery/DFU state promotes immediately to normal boot arbitration.
 
 The scenario suite in `omi/sim` (README "Scenario suite") encodes each of
 these, with the 3.0.23 behavior recorded as `baseline_bug` and reproduced on
@@ -75,9 +83,9 @@ capture, ring writer, pusher thread or battery work runs. NOR/SPI3 stays awake
 for the secondary slot. Do not switch the SD rail off here: on the CV1 jig that
 made every SPI3 NOR transfer time out, so phone DFU in SAFE could never stage an
 image (`Safe mode secondary slot: UNREADABLE`). The fault proofs require the
-`readable` line on the SAFE boot. The existing advertising payload/name stays unchanged,
-including its audio service UUID; do not treat that advertisement alone as
-proof of capture availability. Read diagnostics.
+`readable` line on the SAFE boot. The scan response contains the hardware-derived
+default `Omi XXXX`. The audio service UUID remains in the advertising packet.
+Read diagnostics to establish capture availability.
 
 NCS 2.9.0's pinned Zephyr `1f8f3dc291420c70cd39e77a5cdc954561d4a08f`
 (`v3.7.99-ncs2`, Zephyr 3.7 lineage) supplies `device_init()` and deferred
@@ -292,8 +300,11 @@ source level, not Nordic watchdog/reset enforcement or the signed image.
 Use the DK-probed board, J-Link, no antenna, and a reachable BLE central. Keep
 an app-only known-good OTA package ready before loading a fault build. Do not
 replace the fielded MCUboot, UICR, network image, partition map or keys. Full
-factory hex is only for an independently authorized baseline restore; follow
-`omi/BUILD.md`/`FLASH_3.0.8/` (network hex then app hex) in that case.
+factory recovery requires an independently authorized procedure; follow
+[the bootloader runbook](cv1-bootloader.md). For this fault campaign, preserve the
+installed loader by using only the exact OTA signed app bytes. A staged release
+HEX also replaces the bootloader and belongs to a separately authorized repair
+procedure. Never substitute release HEX into the archived two-core flasher.
 
 1. **Baseline.** Build per `omi/BUILD.md`, retaining maps/configs. Check release
    version `3.0.23` through DIS. Use the baseline jig console profile and
@@ -405,7 +416,7 @@ factory hex is only for an independently authorized baseline restore; follow
 
 ## Differences from the scoping snapshot
 
-The backlog already owns a 25-byte telemetry packet at `19B10041`. The combined
+The backlog already owns an append-only (25-byte base) telemetry packet at `19B10041`. The combined
 candidate keeps that UUID/layout and exposes main's 16-byte recovery
 prefix plus the 80-byte boot record at `19B10042`, in the same service. Normal diagnostics follows storage;
 SAFE registers the extended recovery state, including boot/storage telemetry. See [gatt-map.md](gatt-map.md)

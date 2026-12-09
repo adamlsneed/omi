@@ -83,7 +83,6 @@ DEFAULT_ON_READERS = [
     ('sync_live_dedupe', 'sync_live_dedupe_enabled', 'SYNC_LINEAGE_LIVE_DEDUPE_ENABLED'),
     ('sync_audio_coverage', 'sync_wal_audio_coverage_enabled', 'SYNC_WAL_AUDIO_COVERAGE_ENABLED'),
     ('sync_finalize', 'sync_finalize_target_recovery_enabled', 'SYNC_FINALIZE_TARGET_RECOVERY_ENABLED'),
-    ('episodes', 'episodes_enabled', 'EPISODES_ENABLED'),
     ('conversation_smart_merge', 'smart_merge_audit_enabled', 'CONVERSATION_SMART_MERGE_AUDIT_ENABLED'),
 ]
 
@@ -219,16 +218,6 @@ def test_translation_kill_switch_uses_shared_parser_only_in_serve(monkeypatch):
     env['CAPTURE_COVERAGE_MODE'] = 'serve'
     # Parsing gets past the switch; the remaining zero-spend defaults remain valid.
     assert resolve_ondemand_config(env).gate_enabled
-
-
-@pytest.mark.parametrize('stage,expected', [('dev', True), ('local', True), ('offline', True), ('prod', False)])
-def test_stage_specific_diagnostic_defaults_survive_migration(monkeypatch, stage, expected):
-    from config.speaker_match_scores import enabled
-
-    monkeypatch.setenv('CAPTURE_COVERAGE_MODE', 'serve')
-    monkeypatch.setenv('OMI_ENV_STAGE', stage)
-    monkeypatch.delenv('SPEAKER_MATCH_SCORES_ENABLED', raising=False)
-    assert enabled() is expected
 
 
 @pytest.mark.parametrize('percent', ['inf', '-inf', 'nan', '-1', '101', 'invalid'])

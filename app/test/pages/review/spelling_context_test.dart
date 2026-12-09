@@ -83,6 +83,58 @@ void main() {
     });
   }
 
+  testWidgets('legacy Review abstentions render a localized speaker, never the wire token', (tester) async {
+    final provider = await _provider();
+    addTearDown(provider.dispose);
+    const token = 'BATCH_UNASSIGNED_synthetic_42';
+    final context = SpellingContext.fromJson({
+      'conversation_title': 'Excerpt',
+      'main_index': 0,
+      'segments': [
+        {'text': 'First line', 'speaker_label': token},
+        {'text': 'Second line', 'speaker_label': 'Ana María'},
+        {'text': 'The words include $token', 'is_user': true},
+      ],
+    })!;
+    await tester.pumpWidget(_host(provider, ReviewSpellingContext(context: context), locale: const Locale('fr')));
+    await tester.pumpAndSettle();
+    final fr = await AppLocalizations.delegate.load(const Locale('fr'));
+    expect(find.text(token), findsNothing);
+    expect(find.text(fr.unnamedSpeakerLabel), findsOneWidget);
+    expect(find.text(fr.you), findsOneWidget);
+    expect(find.text('Ana María'), findsOneWidget);
+    expect(find.text('The words include $token'), findsOneWidget);
+  });
+
+  for (final kind in [ReviewItemKind.speaker, ReviewItemKind.task]) {
+    testWidgets('Review ${kind.name} evidence names never show provider labels', (tester) async {
+      final provider = await _provider();
+      addTearDown(provider.dispose);
+      const raw = 'SPEAKER_379';
+      final item = ReviewItem(
+        itemId: 'review-fixture',
+        kind: kind,
+        speaker:
+            const SpeakerItem(promptId: 'p', conversationId: 'c', conversationTitle: '', start: 0, end: 1, context: [
+          TranscriptLine(speakerLabel: raw, text: 'Quoted speech'),
+          TranscriptLine(speakerLabel: 'Do not disclose', text: 'Target speech', isTarget: true)
+        ]),
+        task: const TaskItem(
+            candidateId: 't', description: 'Check', evidence: Evidence(quote: 'Quoted speech', speakerLabel: raw)),
+      );
+      await tester.pumpWidget(_host(provider, ReviewItemDetail(item: item), locale: const Locale('fr')));
+      await tester.pumpAndSettle();
+      final fr = await AppLocalizations.delegate.load(const Locale('fr'));
+      expect(find.text(raw), findsNothing);
+      expect(find.text(fr.unnamedSpeakerLabel), findsOneWidget);
+      expect(find.textContaining('Quoted speech'), findsOneWidget);
+      if (kind == ReviewItemKind.speaker) {
+        expect(find.text(fr.reviewUnknownSpeaker), findsOneWidget);
+        expect(find.text('Do not disclose'), findsNothing);
+      }
+    });
+  }
+
   testWidgets('owner labels and context heading follow the app locale', (tester) async {
     final provider = await _provider();
     addTearDown(provider.dispose);

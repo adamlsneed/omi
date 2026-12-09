@@ -127,7 +127,12 @@ case "${1:-}" in
       die "failed to prepare a portable SwiftLint baseline"
     fi
     cd "$DESKTOP_DIR"
-    "$BINARY" lint --strict --config "$CONFIG_FILE" --baseline "$local_baseline_dir/baseline.json" "$@"
+    cache_args=()
+    if [[ -n "${SWIFTLINT_LINT_CACHE_DIR:-}" ]]; then
+      mkdir -p "$SWIFTLINT_LINT_CACHE_DIR/desktop"
+      cache_args=(--cache-path "$SWIFTLINT_LINT_CACHE_DIR/desktop")
+    fi
+    "$BINARY" lint --strict --config "$CONFIG_FILE" --baseline "$local_baseline_dir/baseline.json" "${cache_args[@]}" "$@"
     ;;
   *)
     die "usage: $0 {bootstrap|version|digest|lint}"

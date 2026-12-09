@@ -53,6 +53,21 @@ class SpeakerPresentationRatchetTest(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertTrue(regressions('backend/utils/review.py', '', source))
 
+    def test_mapping_sibling_projection_preserves_field_taint(self):
+        safe = """def join(segment):
+ text = str(segment.get('text') or '')
+ speaker = str(segment.get('speaker') or '')
+ line = owner.line = {'speaker': speaker, 'text': text}
+ line = owner.line
+ return f"{line['text']} {text}"
+"""
+        self.assertFalse(regressions('backend/routers/join.py', '', safe))
+        for mutated in (safe.replace("line['text']", "line['speaker']"),
+                        safe.replace("'text': text", "'text': speaker"),
+                        safe.replace("{line['text']} {text}", "{line}")):
+            with self.subTest(source=mutated):
+                self.assertTrue(regressions('backend/routers/join.py', '', mutated))
+
     def test_routing_identity_is_not_a_display_exception(self):
         source = "def speaker_keys(segments):\n for segment in segments:\n  keys.add(f\"speaker:{segment['speaker_id']}\")\n return frozenset(keys)"
         self.assertFalse(regressions('backend/utils/episodes/policy.py', '', source))

@@ -33,7 +33,6 @@ def runtime(monkeypatch):
         'BATCH_PIPELINE_PERCENT': '13',
         'BATCH_LIVE_STT_RETIRE_PERCENT': '7',
         'BATCH_VENDOR_ROUTING_PERCENT': '5',
-        'FIRST_SUMMARY_DEADLINE_PERCENT': '11',
         'DIRECTORY_ROUTING_NEW_OWNER_PERCENT': '9',
     }.items():
         monkeypatch.setenv(key, value)
@@ -90,6 +89,7 @@ def test_all_flags_export_the_effective_runtime_values(runtime, remote):
                 'batch-vendor-routing': 29,
                 'legacy-sync': 17,
                 'new-owner-cell1': 19,
+                store.GO_FINALIZATION_BUCKET_PERCENT: 20,
             }
         )
     exported = values(registry)
@@ -98,8 +98,10 @@ def test_all_flags_export_the_effective_runtime_values(runtime, remote):
     assert exported['batch-pipeline'] == batch.batch_percent == (37 if remote else 13)
     assert exported['batch-live-stt-retire'] == batch.retire_percent == (31 if remote else 7)
     assert exported['batch-vendor-routing'] == batch_pipeline_vendor_routing.vendor_routing_percent(batch.batch_percent)
-    assert exported['first-summary'] == rp.runtime_percent('first-summary', env_default=11)
+    # First-summary deadlines graduated to every owner; the export reports the permanent value.
+    assert exported['first-summary'] == 100.0
     assert exported['legacy-sync'] == rp.runtime_percent('legacy-sync', env_default=0)
+    assert exported[store.GO_FINALIZATION_BUCKET_PERCENT] == (20 if remote else 0)
     assert exported['new-owner-cell1'] == rp.policy.runtime_percent(
         'new-owner-cell1', env_default=directory_routing.new_owner_percent_env()
     )
@@ -218,15 +220,21 @@ def test_telemetry_error_cannot_change_runtime_admission(runtime, monkeypatch):
     assert all(s.value == 0 for m in rp.RUNTIME_PERCENT_SOURCE.collect() for s in m.samples)
 
 
-def test_gpu_entrypoint_exports_private_registry_and_each_supervised_process(runtime):
+@pytest.fixture
+def gpu_worker():
+    # Cold runtime imports belong in setup. The call checks serving and merging metrics.
     from diarizer import batch_pipeline_runtime as worker
 
+    return worker
+
+
+def test_gpu_entrypoint_exports_private_registry_and_each_supervised_process(runtime, gpu_worker):
     registry = CollectorRegistry()
-    server = worker.health_server(worker.RuntimeState(), registry, 0, '127.0.0.1')
+    server = gpu_worker.health_server(gpu_worker.RuntimeState(), registry, 0, '127.0.0.1')
     try:
         with urlopen(f'http://127.0.0.1:{server.server_port}/metrics', timeout=5) as response:
             page = response.read()
-        merged = worker.merge_metrics([(0, page), (1, page)])
+        merged = gpu_worker.merge_metrics([(0, page), (1, page)])
         rows = [
             s
             for f in text_string_to_metric_families(merged.decode())
@@ -334,6 +342,10 @@ def test_gke_podmonitoring_scrapes_consumer_port_and_revision(chart, suffix):
             env['ROLLOUT_POD_TEMPLATE_HASH']['valueFrom']['fieldRef']['fieldPath']
             == "metadata.labels['pod-template-hash']"
         )
+        if chart == 'pusher':
+            # The API server stores fieldRef.apiVersion=v1; the Pusher release receipt compares
+            # the rendered PodTemplate with the live one, so the chart must render the default.
+            assert env['ROLLOUT_POD_TEMPLATE_HASH']['valueFrom']['fieldRef']['apiVersion'] == 'v1'
         monitoring = next(
             d
             for d in docs

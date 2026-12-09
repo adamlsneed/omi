@@ -66,10 +66,13 @@ class SpeakerNames {
   final bool _unresolved;
   final bool _deferShortVoices;
 
+  /// Local-engine speech has no speaker evidence, even if a cached row has identity fields.
+  static bool hasSpeakerEvidence(TranscriptSegment segment) => segment.sttProvider?.startsWith('on_device:') != true;
+
   /// The name for [segment]'s speaker. [person] overrides the people lookup (callers that already
   /// resolved it).
   String forSegment(TranscriptSegment segment, {Person? person}) {
-    if (segment.sttProvider?.startsWith('on_device:') == true) return '';
+    if (!hasSpeakerEvidence(segment)) return '';
     if (segment.isUser) return _ownerName ?? _l10n.you;
     if (segment.speakerId == omiSpeakerId) return _l10n.omiAppName;
     final assigned = person ?? (segment.personId == null ? null : _peopleById[segment.personId]);
@@ -92,6 +95,8 @@ class SpeakerNames {
     if (label.isEmpty ||
         label == 'Speaker' ||
         label == 'Unknown speaker' ||
+        label == 'S?' ||
+        RegExp(r'^(?:batch_unassigned_|unassigned_|abstain_|abstained_)', caseSensitive: false).hasMatch(label) ||
         RegExp(r'^(?:Speaker[ _]?|SPEAKER_)\d+$', caseSensitive: false).hasMatch(label)) {
       return l10n.unnamedSpeakerLabel;
     }
@@ -118,7 +123,7 @@ class SpeakerNames {
   static Map<int, int> denseOrdinals(List<TranscriptSegment> segments) {
     final ordinals = <int, int>{};
     for (final segment in segments) {
-      if (segment.isUser || segment.speakerId == omiSpeakerId) continue;
+      if (!hasSpeakerEvidence(segment) || segment.isUser || segment.speakerId == omiSpeakerId) continue;
       ordinals.putIfAbsent(segment.speakerId, () => ordinals.length + 1);
     }
     return ordinals;
@@ -129,7 +134,7 @@ class SpeakerNames {
   static Map<int, int> _qualifiedLiveOrdinals(List<TranscriptSegment> segments) {
     final ranges = <int, List<(double, double)>>{};
     for (final segment in segments) {
-      if (segment.isUser || segment.speakerId == omiSpeakerId) continue;
+      if (!hasSpeakerEvidence(segment) || segment.isUser || segment.speakerId == omiSpeakerId) continue;
       final start = segment.start, end = segment.end;
       if (!start.isFinite || !end.isFinite || start < 0 || end <= start) continue;
       ranges.putIfAbsent(segment.speakerId, () => []).add((start, end));
@@ -169,6 +174,7 @@ class SpeakerNames {
     final protected = <DiarizationLabel>{};
     final seconds = <DiarizationLabel, double>{};
     for (final segment in segments) {
+      if (!hasSpeakerEvidence(segment)) continue;
       final key = DiarizationLabel.fromRaw(segment.speakerId);
       if (segment.isUser || segment.speakerId == omiSpeakerId || named.contains(segment.personId)) {
         protected.add(key);

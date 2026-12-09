@@ -60,6 +60,12 @@ imported migration inventory when the fork base predates that
 schema; subsequent runs compare with the fork base. Fixtures retain the logging
 and missing-workflow rejection checks. This never enables a GitHub workflow.
 
+Backend unit planning resolves the integrated upstream commit in its full-history
+checkout and passes that commit and source HEAD to shallow test jobs. Each job
+validates both hashes, fetches only that commit and restores only workflow paths
+present in its tree. `scripts/fork/test_archived_workflow_restore.py` checks both
+consumers and failure cases using disposable Git repositories.
+
 The nightly calls backend test workflows even when their standalone Actions entry
 is disabled. Those jobs restore archived workflow definitions only inside the
 runner's disposable checkout, limited to definitions still present in the

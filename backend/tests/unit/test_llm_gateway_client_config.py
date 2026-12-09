@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +12,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable
 import pytest
 
-from utils.llm import clients, gateway_serving, model_config
+from utils.llm import background_flex, clients, gateway_serving, model_config
 from utils.llm import providers
 from utils.llm.gateway_client import DEFAULT_LLM_GATEWAY_URL, GatewayContextChatOpenAI, get_llm_gateway_base_url
 from utils.llm.gateway_client import (
@@ -105,6 +106,39 @@ def test_gateway_langchain_client_uses_internal_gateway_base_url_and_auth(monkey
     finally:
         providers._llm_cache.clear()
         providers._llm_cache.update(original_cache)
+
+
+@pytest.mark.parametrize('configured', [False, True])
+def test_sync_reference_startup_builds_only_the_managed_relevance_client(monkeypatch, configured):
+    from fastapi import APIRouter, FastAPI
+    from fastapi.testclient import TestClient
+    from routers.sync_finalization_reference import router
+
+    monkeypatch.setenv('WORKER_SYNC_FINALIZATION_REFERENCE_AUDIENCE', 'https://sync-reference.example')
+    monkeypatch.setenv('WORKER_SYNC_FINALIZATION_REFERENCE_CALLER', 'worker@example.com' if configured else '')
+    monkeypatch.setenv('OMI_LLM_GATEWAY_URL', 'http://127.0.0.1:9')
+    monkeypatch.setattr(providers, '_llm_cache', {})
+    monkeypatch.setattr(clients, 'get_byok_key', lambda _provider: None)
+
+    def unexpected_send(*_args, **_kwargs):
+        pytest.fail('startup must not send a provider request')
+
+    monkeypatch.setattr(httpx.Client, 'send', unexpected_send)
+    monkeypatch.setattr(httpx.AsyncClient, 'send', unexpected_send)
+    parent = APIRouter()
+    parent.include_router(router)
+    app = FastAPI()
+    app.include_router(parent)
+    with TestClient(app):
+        if not configured:
+            assert not providers._llm_cache
+            return
+        (warmed,) = providers._llm_cache.values()
+        assert warmed.model_name == 'omi:auto:conv-discard'
+        assert str(warmed.openai_api_base) == 'http://127.0.0.1:9/v1'
+        selected = clients.get_llm('conv_discard')
+        assert selected.root_client is warmed.root_client
+        assert len(providers._llm_cache) == 1
 
 
 def test_gateway_langchain_client_injects_request_scoped_usage_attribution() -> None:
@@ -389,7 +423,7 @@ def test_get_llm_uses_feature_profile_when_multiple_byok_keys_are_present(monkey
     clients.get_llm('conv_discard')
 
     assert legacy.name == 'byok-direct'
-    assert captured['args'][:2] == ('gpt-5-nano', 'openai')
+    assert captured['args'][:2] == (model_config.LUNA_MODEL, 'openai')
     assert captured['args'][2] == 'sk-test-openai'
 
 
@@ -679,3 +713,32 @@ def test_llm_gateway_headers_never_forward_client_supplied_junk_platform() -> No
     """A client-controlled header value must not reach an outbound header verbatim."""
     for junk in ('nintendo-switch', 'desktop\nX-Injected: 1', 'デスクトップ', 'desktop; drop table'):
         assert LLM_GATEWAY_APP_PLATFORM_HEADER not in llm_gateway_headers(feature='chat_agent', platform=junk)
+
+
+@pytest.mark.parametrize(
+    'feature_name, flex, header',
+    [
+        ('conv_structure', 'on', background_flex.BUDGET_HEADER),
+        ('conversation_v3_summary', 'off', background_flex.BUDGET_HEADER),
+        ('conversation_v3_summary', 'on', background_flex.SUMMARY_BUDGET_HEADER),
+    ],
+)
+def test_gateway_client_sends_budget_only_for_live_eligible_scope(monkeypatch, feature_name, flex, header):
+    monkeypatch.setenv('LLM_GATEWAY_BACKGROUND_OUTLINE_FLEX', flex)
+    monkeypatch.setenv('LLM_GATEWAY_BACKGROUND_FLEX_RETRY', 'on')
+    model = GatewayContextChatOpenAI(
+        api_key='test', model=f"omi:auto:{feature_name.replace('_', '-')}", omi_gateway_feature=feature_name
+    )
+    now = datetime.now(timezone.utc)
+    feature = frozenset({feature_name})
+
+    def headers():
+        return model._get_request_payload([HumanMessage(content='Synthetic prompt')]).get('extra_headers', {})
+
+    assert header not in headers()
+    with background_flex.background_flex(now, features=feature):
+        assert 0 < int(headers()[header]) <= 57_000
+    with background_flex.background_flex(now, features=frozenset({'memory_l1'})):
+        assert header not in headers()
+    with background_flex.background_flex(now - timedelta(hours=2), features=feature):
+        assert header not in headers()

@@ -42,7 +42,11 @@ def test_helm_retains_legacy_fallbacks(component, stage):
     assert 'DREAM_AGENT_UID_ALLOWLIST' in env
     if stage == 'prod':
         assert env['DREAM_AGENT_UID_ALLOWLIST']
-        assert env['SPEAKER_GROUPING_SHADOW_UID_ALLOWLIST']
+        # Retired shadow (#26828): Listen no longer declares the selector (SCA-5315); Pusher still binds it empty.
+        if component == 'backend-listen':
+            assert 'SPEAKER_GROUPING_SHADOW_UID_ALLOWLIST' not in env
+        else:
+            assert env['SPEAKER_GROUPING_SHADOW_UID_ALLOWLIST'] == ''
         if component == 'backend-listen':
             for key in (
                 'SYNC_LINEAGE_RESOLVE_UID_ALLOWLIST',
@@ -69,12 +73,9 @@ def test_cloud_run_merge_and_helm_replace_are_paired_with_cohort_aware_runtime(m
     assert callable(enabled_for) and callable(rollout_cohorts.in_rollout_cohort)
     from config import summary_guarantee
 
-    monkeypatch.setenv('FIRST_SUMMARY_DEADLINE_ENABLED', 'true')
-    monkeypatch.setenv('FIRST_SUMMARY_DEADLINE_PERCENT', '0')
     monkeypatch.delenv('FIRST_SUMMARY_UID_ALLOWLIST', raising=False)
-    assert not summary_guarantee.enabled('nonmember')
-    monkeypatch.setenv('FIRST_SUMMARY_DEADLINE_PERCENT', '0')
-    assert not summary_guarantee.enabled('nonmember')
+    assert summary_guarantee.first_summary_pending({'uid': 'nonmember'})
+    assert summary_guarantee.first_summary_pending({'uid': 'nonmember'})
     listen = (ROOT / 'backend/routers/transcribe.py').read_text()
     assert listen.index('await warm_rollout_cohorts(request.uid)') < listen.index('run_listen_session(request)')
 
