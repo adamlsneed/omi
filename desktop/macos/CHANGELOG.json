@@ -1,9 +1,14 @@
 {
-  "unreleased": [
-    "Fixed Only Meetings mode missing Google Meet calls in Chrome that are named after a calendar event",
-    "Tell supported Omi pendants apart by their four-character IDs when pairing"
-  ],
+  "unreleased": [],
   "releases": [
+    {
+      "version": "0.1.23",
+      "date": "2026-12-09",
+      "changes": [
+        "Fixed Only Meetings mode missing Google Meet calls in Chrome that are named after a calendar event",
+        "Tell supported Omi pendants apart by their four-character IDs when pairing"
+      ]
+    },
     {
       "version": "0.12.586",
       "date": "2026-11-30",
