@@ -61,6 +61,14 @@ PKG_CONFIG_PATH=/path/to/native-deps/lib/pkgconfig \
 OMI_PCRE2_DYLIB=/path/to/native-deps/lib/libpcre2-8.0.dylib ./release.sh --bump
 ```
 
+Since December 2026 Homebrew's libwebp/libsharpyuv (macOS 26) and PCRE2 (macOS 27)
+fail that floor, so every fork build needs compatible copies. They live in
+`~/dev/omi-artifacts/native-deps-macos14` (its README has the exact command and the
+rebuild recipe): `PKG_CONFIG_PATH=$N/webp/lib/pkgconfig` and
+`OMI_PCRE2_DYLIB=$N/pcre2/libpcre2-8.0.dylib`. libwebp must be the CMake build,
+whose libsharpyuv reference uses `@rpath`; the autotools build fails the
+dependency audit.
+
 Both release and development bundle preparation audit every bundled Mach-O slice
 against `LSMinimumSystemVersion` before signing. An invalid explicit PCRE2 path
 fails instead of falling back to a different library.
