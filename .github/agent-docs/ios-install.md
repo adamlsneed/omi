@@ -65,6 +65,14 @@ through its Watch app and expose Watch crash reports under `systemCrashLogs` in
 `devicectl device info files`. Look for `ProxiedDevice-*/.../omiWatchApp-*.ips` and
 copy the report with `devicectl device copy from`, preserving the device's logs.
 Confirm actual installation rather than only the placeholder, then verify launch.
+Automatic signing embeds the team wildcard profile, which lacks the Watch's UDID.
+In the fresh configuration copy, sign only watchOS manually with the
+"Omi Watch Development" profile (`CODE_SIGN_STYLE[sdk=watchos*]=Manual`,
+`CODE_SIGN_IDENTITY[sdk=watchos*]=Apple Development`,
+`PROVISIONING_PROFILE_SPECIFIER[sdk=watchos*]`); its UUID, expiry and the last
+installed build number are in `~/dev/omi-local-config/README.md`. Set
+`FLUTTER_BUILD_NUMBER` and the Watch build number one above that, keep dated copies
+under `~/dev/omi-artifacts/<sync>/device-config-<n>`, and update the README.
 The companion can retain an older Watch binary when both bundles have the same
 `CFBundleVersion`, even after reinstalling the phone app. If the Watch payload
 changed, use a newer Watch build number in a fresh canonical-config copy via

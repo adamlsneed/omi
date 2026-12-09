@@ -32,7 +32,11 @@ other devices. A built bundle is not an installed or verified application.
 
 Inspect existing sync PRs/issues, release assets, installed source revisions,
 local changes, and task artifacts before starting. Resume relevant unfinished
-work rather than creating duplicates or stopping at an old review issue.
+work rather than creating duplicates or stopping at an old review issue. Before
+resuming a stalled sync, find and stop any other agent or supervision loop still
+working it (Hermes launchers, Codex or Claude sessions), so two agents never share
+a worktree. A sync is finished when its `~/dev/omi-artifacts/<sync>/OUTCOME.md`
+says so.
 
 ```bash
 git fetch origin --no-tags
@@ -122,6 +126,20 @@ omits it, while the Flutter checkout still has hermetic test configuration:
 (cd app && bash test.sh test/services/wals/ring_storage_window_test.dart)
 ```
 
+A sync diff makes `scripts/pre-push` run every manifest check. In December 2026
+those failed only on local tooling, so provision these in a task-owned `bin`
+prepended to PATH (never install globally or skip the hook): `helm` (official
+tarball, checksum-verified); `cmake` (symlink the NCS toolchain's
+`/opt/nordic/ncs/toolchains/*/bin/cmake`); Node exactly v22.22.0 with ICU 77.1
+(official tarball; `checkout-currency-format` depends on it, and it brings npm 10);
+`clang-format` 18.1.8 (`pip install clang-format==18.1.8` in a scratch venv;
+Homebrew's newer one flags upstream firmware files); `backend/.venv/bin` for
+PyYAML. Unset agent-detection variables for the push (Claude Code: `AI_AGENT`,
+`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`): Next.js 16 halts its dev server under them.
+`run-swift-ci.sh` pins an Xcode that may not be installed; then run
+`xcrun swift build` and `xcrun swift test` in `desktop/macos/Desktop` with the
+installed Xcode and record which one.
+
 For Watch changes, include the native recording and Flutter worker tests listed
 in `ios-install.md`. Verify generated outputs without committing incidental
 CocoaPods lockfile or local signing changes.
@@ -170,7 +188,9 @@ update a PR explicitly against `adamlsneed/omi`, never BasedHardware, and attach
 it to the task. With Actions off, the pre-push gate on the final PR head is the
 merge proof: fix failures and rerun affected checks before pushing, and record
 the local results in the PR body. Review changed scope and unresolved findings as
-well.
+well. Push from a clean worktree: `ios-install.sh` rewrites `app/ios/Podfile.lock`
+in the checkout it builds, which fails `rayban-dat-plugin-boundary`. Remote branch
+deletions run the gate too and need `OMI_PR_BODY_FILE`.
 
 Merge with `gh pr merge <PR> -R adamlsneed/omi --merge`. Close obsolete sync issues
 only after their causes are resolved. Fetch origin and fast-forward the primary
@@ -190,6 +210,11 @@ cd desktop/macos && ./release.sh --bump
 
 Check the `omi-notary` credential before expensive work and again before
 publication; a locked login keychain can hide it while ordinary signing works.
+`HTTP status code: 403. A required agreement is missing or has expired` means Adam
+must accept an updated agreement at developer.apple.com/account; it can take a few
+minutes to register. Homebrew's native libraries are too new for the app's macOS
+floor, so pass the macOS 14 copies described in `RELEASE.md` to both `release.sh`
+and step 8's `redeploy-omi-dev.sh`.
 Allow the release script's documented notarization window. Verify GitHub ZIP
 bytes, notarization, Homebrew cask version/checksum and signed Sparkle appcast
 agree. Finish and attach the changelog PR if automatic consolidation did not.
