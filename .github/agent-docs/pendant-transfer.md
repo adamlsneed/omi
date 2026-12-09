@@ -43,7 +43,7 @@ bounded windows: each window must prove its READ_BEGIN start, flush durably and
 take an anonymous ADVANCE, and only a fresh INFO reporting the read pointer at
 exactly the acknowledged position authorizes the next window. 3.0.20/3.0.21
 legacy framing keeps the single read. Upstream's
-`test/unit/ring_windowed_sync_test.dart` pins the single caps-0 read, so that one
+`app/test/unit/ring_windowed_sync_test.dart` pins the single caps-0 read, so that one
 expectation carries a fork comment; its fakes and those of other upstream ring
 suites must move INFO's read pointer on a successful ADVANCE, as the pendant
 does.
