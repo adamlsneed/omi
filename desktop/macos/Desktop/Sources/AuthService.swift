@@ -2538,12 +2538,6 @@ class AuthService {
     APIKeyService.shared.clear()
     ChatDraftStore.shared.clearAll(ownerID: signingOutUserID)
 
-    // Stop background services that make API calls before clearing caches
-    Task {
-      await AgentSyncService.shared.stop()
-      FloatingBarUsageLimiter.shared.reset()
-    }
-
     // Stop trial polling and reset banner state for this user session
     if let state = AppState.current {
       state.stopTrialMetadataRefresh()

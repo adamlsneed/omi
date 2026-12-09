@@ -410,7 +410,7 @@ class _TaskIntegrationsPageState extends State<TaskIntegrationsPage> with Widget
     return Container(
       margin: const EdgeInsets.only(top: 8, bottom: 16),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(color: const Color(0xFF1C1C1E), borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: OmiColors.surface1, borderRadius: BorderRadius.circular(12)),
       child: Row(
         children: [
           Expanded(
@@ -419,25 +419,22 @@ class _TaskIntegrationsPageState extends State<TaskIntegrationsPage> with Widget
               children: [
                 Text(
                   context.l10n.autoAddTasksToAppleReminders,
-                  style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w500),
+                  style: TextStyle(color: OmiColors.textPrimary, fontSize: 16, fontWeight: FontWeight.w500),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   context.l10n.autoAddTasksToAppleRemindersDescription,
-                  style: const TextStyle(color: Color(0xFF8E8E93), fontSize: 13, height: 1.3),
+                  style: TextStyle(color: OmiColors.textTertiary, fontSize: 13, height: 1.3),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 12),
-          Switch(
+          OmiSwitch(
             value: provider.appleRemindersAutoExportEnabled,
             onChanged: (value) {
               provider.setAppleRemindersAutoExportEnabled(value);
             },
-            activeThumbColor: Colors.black,
-            activeTrackColor: Colors.white,
-            inactiveThumbColor: const Color(0xFF8E8E93),
           ),
         ],
       ),

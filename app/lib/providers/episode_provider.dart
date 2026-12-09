@@ -249,7 +249,7 @@ class EpisodeProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// 20 per user/window over this provider's lifetime, plus ordinary explicit Home loads.
   /// One initial P-page load plus all automatic retries costs at most P + 20 calls.
   void _holdHome(DateTime from, DateTime to, String key, int generation) {
-    if (_disposed || !_inForeground || generation != _homeGeneration) return;
+    if (_disposed || generation != _homeGeneration) return;
     _homeHold?.cancel();
     final now = _clock();
     final episodeCalls = _homeHoldEpisodeCalls.putIfAbsent(_ownerUid, () => {});

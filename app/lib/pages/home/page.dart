@@ -1200,7 +1200,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver, Ticker
                   height: 36,
                   margin: const EdgeInsets.only(right: 8),
                   decoration: BoxDecoration(
-                    color: capturing ? const Color(0xFF22C55E) : const Color(0xFF1F1F25),
+                    color: capturing ? OmiColors.success : fill,
                     shape: BoxShape.circle,
                   ),
                   child: IconButton(
@@ -1208,7 +1208,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver, Ticker
                     icon: FaIcon(
                       FontAwesomeIcons.lightbulb,
                       size: 16,
-                      color: capturing ? Colors.white : Colors.white70,
+                      color: capturing ? OmiColors.onAccent : OmiColors.textSecondary,
                     ),
                     tooltip: capturing ? context.l10n.savingIdea : context.l10n.captureIdea,
                     onPressed: () {

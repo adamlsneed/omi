@@ -1000,7 +1000,10 @@ def main() -> int:
         print('The guard compares against the merge base; fetch it (git fetch origin main) and rerun.')
         return 1
 
-    errors = findings(head, base, budgets, exempt, dynamic)
+    # Fork: Adam's pinned acceptance of upstream findings for one sync (fork_sync_acceptance.json).
+    from fork_sync_acceptance import accepted_sync_firestore
+
+    errors = findings(head, base, budgets, {**exempt, **accepted_sync_firestore(root, args.base)}, dynamic)
     if not errors:
         return 0
     print('FAIL: new Firestore queue/job/lease collection without a read budget (M8).')

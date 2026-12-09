@@ -13,7 +13,6 @@ class ConnectivityService with WidgetsBindingObserver {
   static const eventDrivenConnectivityEnabled =
       bool.fromEnvironment('OMI_EVENT_DRIVEN_CONNECTIVITY', defaultValue: true);
   static const _recheckInterval = Duration(seconds: 3);
-  static const _legacyPollInterval = Duration(seconds: 10);
   static const _offlineRetryDelays = [
     Duration(seconds: 15),
     Duration(seconds: 30),
@@ -146,11 +145,13 @@ class ConnectivityService with WidgetsBindingObserver {
         onDone: () => _interfaceStale = true,
       );
       if (!_eventDriven) {
-        _probeSubscription = (_refreshTicks ?? Stream<void>.periodic(_legacyPollInterval, (_) {})).listen(
-          (_) => unawaited(_refreshInternet(legacyTick: true)),
+        _probeSubscription = (_refreshTicks ?? Stream<void>.periodic(const Duration(seconds: 10), (_) {})).listen(
+          (_) => unawaited(_refreshInternet()),
         );
       }
       final result = await _checkConnectivity();
+      // The interface snapshot is local initialization; internet reachability
+      // is asynchronous state, not a prerequisite for rendering the app.
       if (_isCurrentNetwork(revision)) unawaited(_handleConnectivityChange(result));
       if (!_disposed) _isInitialized = true;
     } catch (_) {
@@ -263,35 +264,32 @@ class ConnectivityService with WidgetsBindingObserver {
   Future<void> _handleConnectivityChange(List<ConnectivityResult> result, {bool debounceUnchanged = false}) async {
     if (_disposed) return;
     final signature = networkSignature(result);
-    final coalesce = _eventDriven &&
-        debounceUnchanged &&
-        _interfaceKnown &&
-        signature == _networkSignature &&
-        _inFlightProbe == null;
-    if (!coalesce) _invalidateNetworkWork();
+    if (_eventDriven && _networkSignature == signature) {
+      await _refreshInternet(debounce: debounceUnchanged);
+      return;
+    }
+    _invalidateNetworkWork();
     _interfaceKnown = true;
     // VPN, Bluetooth tethering and other interfaces can carry internet too.
     // Reachability still has to pass before they are considered online.
     _hasInterface = result.any((interface) => interface != ConnectivityResult.none);
     final changed = _networkSignature != null && signature != _networkSignature;
-
     _networkSignature = signature;
     if (changed && _hasInterface && !_networkChangeController.isClosed) _networkChangeController.add(null);
-    await _refreshInternet(debounce: coalesce);
+    await _refreshInternet();
   }
 
-  Future<bool> _refreshInternet({bool debounce = false, bool legacyTick = false}) {
+  Future<bool> _refreshInternet({bool debounce = false}) {
     if (_disposed || !_interfaceKnown) return Future.value(_isConnected);
     if (!_hasInterface) {
-      _probeRevision++;
       _updateConnectionState(false);
       return Future.value(false);
     }
-    final pendingProbe = _inFlightProbe;
+    if (_eventDriven || debounce) {
+      final pending = _inFlightProbe;
+      if (pending != null) return pending;
+    }
     final elapsed = _sinceLastProbe?.elapsed ?? _recheckInterval;
-    // Repeated notices join a current probe; a full legacy poll interval
-    // without a reply must not hold the service hostage to that old future.
-    if (pendingProbe != null && (!legacyTick || elapsed < _legacyPollInterval)) return pendingProbe;
     if (debounce && elapsed < _recheckInterval) {
       return _queueRecheck(_recheckInterval - elapsed);
     }

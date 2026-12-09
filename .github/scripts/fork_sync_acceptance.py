@@ -21,6 +21,41 @@ def accepted_sync_size(path: str, source: bytes, base: str, upstream: str | None
     return entry if entry.get('blob') == digest else {}
 
 
+def accepted_sync_firestore(root: Path, base: str) -> dict[str, str]:
+    """Budget exemptions for Adam's December 9 approval: exact base, exact upstream site bytes."""
+    import subprocess
+
+    snapshot = ACCEPTANCE.get('december_9_firestore', {})
+    try:
+        resolved = subprocess.check_output(
+            ['git', 'rev-parse', f'{base}^{{commit}}'], cwd=root, text=True, stderr=subprocess.DEVNULL
+        ).strip()
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if not snapshot or resolved != snapshot.get('base'):
+        return {}
+
+    def exact(path: str, expected: str) -> bool:
+        try:
+            source = (root / path).read_bytes()
+        except OSError:
+            return False
+        return hashlib.sha1(b'blob ' + str(len(source)).encode() + b'\0' + source).hexdigest() == expected
+
+    reason = snapshot['approval']
+    accepted = {
+        name: reason
+        for name, entry in snapshot.get('collections', {}).items()
+        if entry.get('sites') and all(exact(path, digest) for path, digest in entry['sites'].items())
+    }
+    accepted.update(
+        (key, reason)
+        for key, entry in snapshot.get('dynamic', {}).items()
+        if exact(key.partition('::')[0], entry.get('blob', ''))
+    )
+    return accepted
+
+
 def accepted_outline_speaker(root: Path, path: str, source: bytes, base: str) -> dict:
     """Accept only Adam's two expressions in the exact frozen fork integration."""
     import subprocess
@@ -44,16 +79,10 @@ def accepted_outline_speaker(root: Path, path: str, source: bytes, base: str) ->
             return {}
         if git('rev-parse', f"{snapshot['upstream']}:{path}") != snapshot['blob']:
             return {}
-        head = git('rev-parse', 'HEAD')
-        if head == snapshot['head']:
-            if git('rev-parse', 'MERGE_HEAD') != snapshot['upstream']:
+        # Fix commits on the sync branch, the PR's synthetic merge and the main push all descend from both.
+        for ancestor in (snapshot['head'], snapshot['upstream']):
+            if subprocess.run(['git', 'merge-base', '--is-ancestor', ancestor, 'HEAD'], cwd=root).returncode:
                 return {}
-            if git('merge-base', 'HEAD', 'origin/main') != snapshot['base']:
-                return {}
-        elif git('show', '-s', '--format=%P', 'HEAD').split() != [snapshot['head'], snapshot['upstream']]:
-            return {}
-        elif subprocess.run(['git', 'diff', '--quiet', 'HEAD', '--'], cwd=root).returncode:
-            return {}
         return snapshot
     except (KeyError, OSError, subprocess.SubprocessError):
         return {}

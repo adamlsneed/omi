@@ -100,3 +100,11 @@ changes for base 8125373907a8ab7d68256dc648422f72cff45e97 and upstream
 1d68e5b33b2e270c85b1b0aa5d4cdb128f2a437d. The manifest pins each path, blob,
 and size endpoints. Other source, base or upstream revisions remain subject to
 the normal gate; this changes neither the backend mirror rule nor other checks.
+
+On December 9, 2026 Adam approved three further findings for that same sync, each
+pinned in the manifest: the five upstream pipeline-lab speaker expressions (path,
+blob and expression), the 17 upstream Firestore budget findings
+(`december_9_firestore`: base plus every site's blob), and the app/desktop
+oversized files at their final merged bytes (added to `december_8_line_count`).
+The outline speaker acceptance follows its pinned base, bytes and ancestry, so fix
+commits, the PR's synthetic merge and the main push qualify while later syncs do not.

@@ -77,7 +77,7 @@ class _FakeRingConnection implements DeviceConnection {
     required this.captureMuteSupported,
   });
 
-  final RingInfo ringInfo;
+  RingInfo ringInfo;
   final int rtcValid;
   final bool captureMuteSupported;
   void Function(List<int>)? onBytes;
@@ -109,6 +109,17 @@ class _FakeRingConnection implements DeviceConnection {
   @override
   Future<RingCommandAck?> advanceRingCustody(int newReadSeq,
       {required int expectedEpoch, required int? expectedRingId}) async {
+    // Like the pendant, a successful ADVANCE moves the INFO read pointer.
+    ringInfo = RingInfo(
+        readSeq: newReadSeq,
+        writeSeq: ringInfo.writeSeq,
+        capacityPackets: ringInfo.capacityPackets,
+        droppedPackets: ringInfo.droppedPackets,
+        packetSize: ringInfo.packetSize,
+        advertisedCaps: ringInfo.advertisedCaps,
+        contractVersion: ringInfo.contractVersion,
+        ringId: ringInfo.ringId,
+        infoBytes: ringInfo.infoBytes);
     return const RingCommandAck(status: RingProtocol.ackOk);
   }
 

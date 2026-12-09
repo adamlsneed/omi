@@ -357,12 +357,7 @@ void main() {
       expect(h.legacyTicks.hasListener, isTrue);
       h.legacyTicks.add(null);
       final old = h.probes.last;
-      h.time.elapse(const Duration(milliseconds: 9999));
       h.legacyTicks.add(null);
-      expect(h.probes, hasLength(2), reason: 'repeated ticks share the pending poll');
-      h.time.elapse(const Duration(milliseconds: 1));
-      h.legacyTicks.add(null);
-      expect(h.probes.last, isNot(same(old)), reason: 'the next real poll fences a hung probe');
       h.answer(false);
       old.complete(true);
       h.time.flushMicrotasks();

@@ -207,8 +207,8 @@ void main() {
         expect(provider.homeEpisodes.single.id, 'waiting');
         expect(clock.nonPeriodicTimerCount, 0);
         binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-        clock.elapse(EpisodeProvider.pollInterval);
-        expect(reads, 2, reason: 'held summary recovery resumes, not abandoned');
+        clock.flushMicrotasks();
+        expect(reads, 2, reason: 'held summary recovery resumes on return, not abandoned');
         clock.elapse(const Duration(hours: 1));
         expect(reads, lessThanOrEqualTo(1 + EpisodeProvider.homeHoldAttempts));
       } finally {

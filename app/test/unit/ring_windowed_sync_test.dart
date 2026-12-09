@@ -719,7 +719,10 @@ void main() {
     }
   });
 
-  test('firmware that frees ring space itself keeps the single unbounded read', () async {
+  // Fork (.github/agent-docs/pendant-transfer.md): an unbounded read of a full
+  // pre-custody ring outlived its deadline on a real pendant, so it drains in
+  // bounded windows too, each released by an anonymous ADVANCE before the next.
+  test('firmware that frees ring space itself drains bounded windows with anonymous advances', () async {
     final ring = _RingModel(readSeq: 1000, writeSeq: 1500, caps: 0);
     final local = _FakeLocalSync();
     final wal = ringWal(ring);
@@ -727,8 +730,8 @@ void main() {
 
     await sync.syncAll();
 
-    expect(ring.reads, [(1000, null)], reason: 'legacy firmware is read exactly as before');
-    expect(ring.advances, [(1500, null)], reason: 'one anonymous advance after DONE');
+    expect(ring.reads, [(1000, 120), (1120, 120), (1240, 120), (1360, 120), (1480, 20)]);
+    expect(ring.advances, [(1120, null), (1240, null), (1360, null), (1480, null), (1500, null)]);
     expect(framesStored(local), 500 * _framesPerRecord);
     expect(wal.status, WalStatus.synced);
   });

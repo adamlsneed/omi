@@ -102,6 +102,42 @@ class ApprovedSnapshotTests(unittest.TestCase):
                 self.assertTrue(size.evaluate_changes(root, base, {unlisted}, {}))
 
 
+class DecemberFirestoreAcceptanceTests(unittest.TestCase):
+    def test_firestore_acceptance_is_bound_to_base_and_every_site_byte(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def git(*args):
+                return subprocess.check_output(
+                    ['git', '-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Fixture',
+                     '-c', 'user.email=fixture@example.com', *args], cwd=root, text=True,
+                    stderr=subprocess.DEVNULL).strip()
+
+            git('init', '-q')
+            git('commit', '-q', '--allow-empty', '-m', 'base')
+            base = git('rev-parse', 'HEAD')
+            git('commit', '-q', '--allow-empty', '-m', 'other')
+            other = git('rev-parse', 'HEAD')
+            (root / 'a.py').write_text('a\n')
+            (root / 'b.py').write_text('b\n')
+            snapshot = {
+                'approval': 'approved', 'base': base,
+                'collections': {'x_jobs': {'sites': {'a.py': blob('a\n'), 'b.py': blob('b\n')}}},
+                'dynamic': {"a.py::f'{ns}_jobs'": {'blob': blob('a\n')}},
+            }
+            accepted = fork_sync_acceptance.accepted_sync_firestore
+            with patch('fork_sync_acceptance.ACCEPTANCE', {'december_9_firestore': snapshot}):
+                self.assertEqual(set(accepted(root, base)), {'x_jobs', "a.py::f'{ns}_jobs'"})
+                self.assertEqual(accepted(root, other), {})
+                self.assertEqual(accepted(root, 'missing-ref'), {})
+                (root / 'b.py').write_text('b changed\n')
+                self.assertEqual(set(accepted(root, base)), {"a.py::f'{ns}_jobs'"})
+                (root / 'a.py').write_text('a changed\n')
+                self.assertEqual(accepted(root, base), {})
+            with patch('fork_sync_acceptance.ACCEPTANCE', {}):
+                self.assertEqual(accepted(root, base), {})
+
+
 class DecemberSyncGateTests(unittest.TestCase):
     def test_evaluator_fails_closed_for_revision_path_bytes_and_endpoints(self):
         source = b'# line\n' * 1501
@@ -143,7 +179,7 @@ class OutlineAcceptanceTests(unittest.TestCase):
         row = fork_sync_acceptance.ACCEPTANCE['december_8_outline_speaker']
         path = row['path']
         raw = (root / path).read_bytes()
-        def context(base=None, upstream=None, origin='https://github.com/adamlsneed/omi.git'):
+        def context(base=None, descends=True, origin='https://github.com/adamlsneed/omi.git'):
             def git(args, **kwargs):
                 command = args[1:]
                 if command == ['remote', 'get-url', 'origin']:
@@ -154,14 +190,19 @@ class OutlineAcceptanceTests(unittest.TestCase):
                     return row['base']
                 if command == ['rev-parse', row['upstream'] + ':' + path]:
                     return row['blob']
-                if command == ['rev-parse', 'HEAD']:
-                    return row['head']
-                if command == ['rev-parse', 'MERGE_HEAD']:
-                    return upstream or row['upstream']
-                if command == ['merge-base', 'HEAD', 'origin/main']:
-                    return row['base']
                 raise AssertionError(command)
-            return patch('subprocess.check_output', side_effect=git)
+
+            class Ancestry:
+                returncode = 0 if descends else 1
+
+            def ancestry(args, **kwargs):
+                if args[1:3] != ['merge-base', '--is-ancestor'] or args[3:] not in ([row['head'], 'HEAD'], [row['upstream'], 'HEAD']):
+                    raise AssertionError(args)
+                return Ancestry()
+            stack = contextlib.ExitStack()
+            stack.enter_context(patch('subprocess.check_output', side_effect=git))
+            stack.enter_context(patch('subprocess.run', side_effect=ancestry))
+            return stack
         with context():
             accepted = fork_sync_acceptance.accepted_outline_speaker(root, path, raw, 'testbase')
             self.assertEqual(len(accepted['expressions']), 2)
@@ -170,7 +211,7 @@ class OutlineAcceptanceTests(unittest.TestCase):
             self.assertFalse(fork_sync_acceptance.accepted_outline_speaker(root, path + '.copy', raw, 'testbase'))
         with context(base='a' * 40):
             self.assertFalse(fork_sync_acceptance.accepted_outline_speaker(root, path, raw, 'testbase'))
-        with context(upstream='a' * 40):
+        with context(descends=False):
             self.assertFalse(fork_sync_acceptance.accepted_outline_speaker(root, path, raw, 'testbase'))
         with context(origin='https://github.com/other/omi'):
             self.assertFalse(fork_sync_acceptance.accepted_outline_speaker(root, path, raw, 'testbase'))

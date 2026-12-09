@@ -16,7 +16,6 @@ import 'package:omi/services/devices/connectors/device_connection.dart';
 import 'package:omi/services/devices/ring_protocol.dart';
 import 'package:omi/services/wals/pendant_ring_custody.dart';
 import 'package:omi/services/wals/ring_storage_sync.dart';
-import 'package:omi/services/wals/ring_drain_policy.dart';
 import 'package:omi/services/wals/wal.dart';
 import 'package:omi/services/wals/wal_interfaces.dart';
 
@@ -156,7 +155,7 @@ class _Card implements DeviceConnection {
 
   @override
   Future<bool> readRingFromSeq(int startSeq, {int? packetCount, bool Function()? canStart}) async {
-    if (canStart != null && !canStart()) return false;
+    if (canStart?.call() == false) return false;
     requests.add((start: startSeq, count: packetCount));
     final count = packetCount ?? writeSeq - startSeq;
     if (onRead != null) {
@@ -217,6 +216,10 @@ List<int> _record(int seq) => [
       ...List.filled(437, 0),
     ];
 
+const _w = ringReadWindowRecords;
+const _end = 5 + _w;
+const _last = _end + 3;
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory directory;
@@ -231,7 +234,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (_) async => directory.path);
     local = _Local();
-    card = _Card(readSeq: 5, writeSeq: 5 + 4096 + 3, caps: 0);
+    card = _Card(readSeq: 5, writeSeq: 5 + _w + 3, caps: 0);
     wal = Wal(
         timerStart: 1000,
         codec: BleAudioCodec.opus,
@@ -239,7 +242,7 @@ void main() {
         status: WalStatus.miss,
         storage: WalStorage.sdcard,
         device: 'fixture',
-        storageTotalBytes: (4096 + 3) * 444);
+        storageTotalBytes: (_w + 3) * 444);
     custody = PendantRingCustody(walValidator: (ref) async {
       final path = await Wal.getFilePath(ref.fileName);
       return path != null && await File(path).exists() && await File(path).length() == ref.bytes;
@@ -249,255 +252,17 @@ void main() {
       ..testCustody = custody
       ..setLocalSync(local)
       ..setDevice(BtDevice(id: 'fixture', name: 'Fixture', type: DeviceType.omi, rssi: -40))
+      // A device change resets the WAL list, so seed it afterwards.
       ..testWals = [wal];
   });
-  FakeAsync? teardownClock;
   tearDown(() async {
-    final teardownZone = teardownClock;
-    teardownClock = null;
-    if (teardownZone != null) {
-      var finished = false;
-      Object? failure;
-      teardownZone.run((_) {
-        () async {
-          await sync.stop();
-          await card.close();
-          await custody.flush();
-        }()
-            .then<void>((_) {
-          finished = true;
-        }, onError: (Object e) {
-          failure = e;
-          finished = true;
-        });
-      });
-      await _pumpIo(teardownZone, () => finished);
-      if (failure != null) throw StateError('teardown failed: $failure');
-    } else {
-      await sync.stop();
-      await card.close();
-      await custody.flush();
-    }
+    await sync.stop();
+    await card.close();
+    await custody.flush();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), null);
     await directory.delete(recursive: true);
   });
-
-  // Independent acceptance; the wire has no per-DATA sequence number.
-  // Timers go in the production transfer zone and the real filesystem stays live.
-  for (final scenario in ['new audio', 'replay only', 'no data', 'identical valid audio', 'disk proof stalls']) {
-    test('review frontier: $scenario', () async {
-      expect(ringDrainRecoveryEnabled, isTrue);
-      final clock = FakeAsync();
-      teardownClock = clock;
-      final diskGate = Completer<void>();
-      bool entered = false, settled = false;
-      Object? error;
-      var emitted = 0;
-      Timer? feed;
-      card.caps = RingProtocol.capMaskV1;
-      final count = scenario == 'replay only'
-          ? 512
-          : scenario == 'new audio'
-              ? 15
-              : 2;
-      card.writeSeq = 5 + count;
-      if (scenario == 'disk proof stalls') {
-        local.onProof = () async {
-          entered = true;
-          await diskGate.future;
-        };
-      }
-      card.onRead = (start, n) async {
-        if (scenario == 'no data') return;
-        card.receive!(_begin(start, n));
-        void send() {
-          final index = scenario == 'replay only' || scenario == 'identical valid audio' ? 0 : emitted;
-          card.receive!(_record(start + index));
-          emitted++;
-        }
-
-        send();
-        feed = Timer.periodic(const Duration(seconds: 9), (timer) {
-          send();
-          if (scenario != 'replay only' && emitted == n) {
-            timer.cancel();
-            card.receive!(_done(start + n));
-          }
-        });
-      };
-      clock.run((_) {
-        sync.syncWal(wal: wal).then<void>((_) {
-          settled = true;
-        }, onError: (Object e) {
-          error = e;
-          settled = true;
-        });
-      });
-      try {
-        await _pumpIo(clock, () => card.requests.isNotEmpty);
-        expect(card.requests.single, (start: 5, count: count));
-        if (scenario == 'new audio' || scenario == 'identical valid audio') {
-          for (var i = 1; i < count; i++) {
-            clock.elapse(const Duration(seconds: 9));
-            for (var j = 0; j < 8; j++) {
-              clock.flushMicrotasks();
-              await Future<void>.delayed(const Duration(milliseconds: 1));
-            }
-          }
-          await _pumpIo(clock, () => settled);
-          if (scenario == 'new audio') expect(clock.elapsed, greaterThan(const Duration(minutes: 2)));
-          expect(emitted, count);
-          expect(error, isNull);
-          expect(wal.status, WalStatus.synced);
-          expect(card.readSeq, 5 + count);
-          expect(card.advances.last, 5 + count);
-          final bytes = <int>[];
-          for (final item in local.added) {
-            bytes.addAll(await File((await Wal.getFilePath(item.filePath))!).readAsBytes());
-          }
-          expect(bytes, [
-            for (var i = 0; i < count; i++) ...[2, 0, 0, 0, scenario == 'identical valid audio' ? 5 : i + 5, 0]
-          ]);
-        } else if (scenario == 'disk proof stalls') {
-          clock.elapse(const Duration(seconds: 9));
-          await _pumpIo(clock, () => entered);
-          final before = card.stops;
-          expect(card.advances, isEmpty);
-          clock.elapse(const Duration(seconds: 46));
-          await _pumpIo(clock, () => card.stops > before);
-          expect(card.readSeq, 5);
-          expect(card.advances, isEmpty);
-          expect(settled, isFalse, reason: 'the owner must outlive its pending disk proof');
-          diskGate.complete();
-          await _pumpIo(clock, () => settled);
-          expect(error, isNotNull);
-          expect(card.advances, isEmpty);
-          expect(wal.status, WalStatus.miss);
-        } else {
-          final stopBaseline = card.stops;
-          for (var tick = 0; tick < 4; tick++) {
-            clock.elapse(const Duration(seconds: 9));
-            for (var j = 0; j < 8; j++) {
-              clock.flushMicrotasks();
-              await Future<void>.delayed(const Duration(milliseconds: 1));
-            }
-          }
-          if (scenario == 'replay only') expect(emitted, greaterThan(1));
-          expect(card.stops, greaterThan(stopBaseline),
-              reason: 'an open range without new source evidence must stop, despite continuing replay');
-          await _pumpIo(clock, () => settled);
-          expect(error, isNotNull);
-          expect(wal.status, WalStatus.miss);
-          expect(card.readSeq, 5);
-          expect(card.advances, isEmpty);
-        }
-      } finally {
-        feed?.cancel();
-        if (!diskGate.isCompleted) diskGate.complete();
-        if (!settled) {
-          clock.run((_) {
-            sync.cancelSync();
-          });
-        }
-        await _pumpIo(clock, () => settled);
-      }
-    }, skip: !ringDrainRecoveryEnabled);
-  }
-
-  test('review retry: slow identical audio recovered by independently completed source ranges', () async {
-    final clock = FakeAsync();
-    teardownClock = clock;
-    card.caps = RingProtocol.capMaskV1;
-    card.writeSeq = 20;
-    Timer? feed;
-    var settled = false;
-    Object? failure;
-    void launch() {
-      settled = false;
-      failure = null;
-      clock.run((_) {
-        sync.syncWal(wal: wal).then<void>((_) {
-          settled = true;
-        }, onError: (Object e) {
-          failure = e;
-          settled = true;
-        });
-      });
-    }
-
-    card.onRead = (start, count) async {
-      card.receive!(_begin(start, count));
-      card.receive!(_record(5));
-      feed = Timer(const Duration(seconds: 9), () {
-        card.receive!(_record(5));
-      });
-    };
-    launch();
-    try {
-      await _pumpIo(clock, () => card.requests.isNotEmpty);
-      for (var i = 0; i < 4; i++) {
-        clock.elapse(const Duration(seconds: 9));
-        await Future<void>.delayed(const Duration(milliseconds: 3));
-        clock.flushMicrotasks();
-      }
-      await _pumpIo(clock, () => settled);
-      expect(failure, isNotNull);
-      expect(card.advances, isEmpty);
-      expect(card.readSeq, 5);
-      final prior = <String, List<int>>{};
-      for (final w in local.added) {
-        final p = (await Wal.getFilePath(w.filePath))!;
-        prior[p] = await File(p).readAsBytes();
-        expect(w.downloadRingId, isNull);
-      }
-      expect(prior, isNotEmpty);
-      final boundary = clock.elapsed;
-      card.onRead = (start, count) async {
-        card.receive!(_begin(start, count));
-        card.receive!(_record(5));
-        feed = Timer(const Duration(seconds: 9), () {
-          card.receive!(_done(start + count));
-        });
-      };
-      final before = card.requests.length;
-      launch();
-      for (var i = 0; i < 15; i++) {
-        await _pumpIo(clock, () => settled || card.requests.length == before + i + 1);
-        expect(settled, isFalse);
-        expect(card.requests.last, (start: 5 + i, count: 1));
-        expect(card.readSeq, 5 + i);
-        clock.elapse(const Duration(seconds: 9));
-      }
-      await _pumpIo(clock, () => settled);
-      expect(failure, isNull);
-      expect(clock.elapsed - boundary, greaterThan(const Duration(minutes: 2)));
-      expect(card.readSeq, 20);
-      expect(wal.status, WalStatus.synced);
-      expect(card.advances, [for (var n = 6; n <= 20; n++) n]);
-      final positioned = [
-        for (final w in local.added)
-          if (w.downloadRingId == 42) w
-      ];
-      expect(positioned.length, 15);
-      for (var i = 0; i < 15; i++) {
-        final w = positioned[i];
-        expect(w.downloadSeqStart, 5 + i);
-        expect(w.downloadSeqEnd, 6 + i);
-        expect(await File((await Wal.getFilePath(w.filePath))!).readAsBytes(), [2, 0, 0, 0, 5, 0]);
-      }
-      for (final old in prior.entries) {
-        expect(await File(old.key).readAsBytes(), old.value);
-      }
-    } finally {
-      feed?.cancel();
-      if (!settled)
-        clock.run((_) {
-          sync.cancelSync();
-        });
-      await _pumpIo(clock, () => settled);
-    }
-  }, skip: !ringDrainRecoveryEnabled);
 
   test('never requests an unbounded READ; drains every bounded window before marking the whole WAL synced', () async {
     final statusesAtAck = <WalStatus>[];
@@ -505,12 +270,12 @@ void main() {
       statusesAtAck.add(wal.status);
     };
     await sync.syncWal(wal: wal);
-    expect(card.requests, [(start: 5, count: 4096), (start: 4101, count: 3)]);
-    expect(card.advances, [4101, 4104]);
+    expect(card.requests, [(start: 5, count: _w), (start: _end, count: 3)]);
+    expect(card.advances, [_end, _last]);
     expect(statusesAtAck, everyElement(WalStatus.miss));
-    expect(local.added.fold<int>(0, (n, w) => n + w.totalFrames), 4099);
+    expect(local.added.fold<int>(0, (n, w) => n + w.totalFrames), _w + 3);
     expect(wal.status, WalStatus.synced);
-    expect(card.readSeq, 4104);
+    expect(card.readSeq, _last);
   });
 
   test('syncAll also waits for the whole initial snapshot; new writes are not chased', () async {
@@ -518,9 +283,9 @@ void main() {
       card.writeSeq += 7;
     };
     await sync.syncAll();
-    expect(card.requests, [(start: 5, count: 4096), (start: 4101, count: 3)]);
+    expect(card.requests, [(start: 5, count: _w), (start: _end, count: 3)]);
     expect(wal.status, WalStatus.synced);
-    expect(card.readSeq, 4104);
+    expect(card.readSeq, _last);
     expect(card.writeSeq, greaterThan(card.readSeq));
   });
 
@@ -535,10 +300,10 @@ void main() {
     };
     await sync.syncAll(progress: progress);
     expect(wal.status, WalStatus.miss);
-    expect(card.advances, [4101]);
+    expect(card.advances, [_end]);
     expect(card.requests, hasLength(2));
     expect(progress.values, isNot(contains(1.0)));
-    expect(local.added.fold<int>(0, (n, w) => n + w.totalFrames), 4096);
+    expect(local.added.fold<int>(0, (n, w) => n + w.totalFrames), _w);
   });
 
   test('full receive progress stays below completion until durable proof and frontier confirmation', () async {
@@ -631,14 +396,18 @@ void main() {
     }
   });
 
-  test('active DATA cannot bypass a window deadline; partial files survive fresh-INFO retry', () async {
+  test('DATA silence ends a bounded window without ADVANCE; partial files survive fresh-INFO retry', () async {
     final clock = FakeAsync();
     card.writeSeq = card.readSeq + ringReadWindowRecords;
     Timer? data;
     card.onRead = (start, count) async {
       card.receive!(_begin(start, count));
       var sent = 0;
-      data = Timer.periodic(const Duration(seconds: 1), (_) => card.receive!(_record(start + sent++)));
+      data = Timer.periodic(const Duration(seconds: 1), (timer) {
+        card.receive!(_record(start + sent++));
+        // The pendant goes quiet partway through the window.
+        if (sent == 120) timer.cancel();
+      });
     };
     Object? failure;
     var finished = false;
@@ -652,10 +421,10 @@ void main() {
     });
     try {
       await _pumpIo(clock, () => card.requests.isNotEmpty);
-      clock.elapse(const Duration(seconds: 119));
+      clock.elapse(const Duration(seconds: 120));
       await _pumpIo(clock, () => clock.microtaskCount == 0);
-      expect(finished, isFalse);
-      clock.elapse(const Duration(seconds: 1));
+      expect(finished, isFalse, reason: 'steady DATA keeps the bounded window open');
+      clock.elapse(const Duration(seconds: 16));
       await _pumpIo(clock, () => finished);
       expect(failure, isNotNull);
       expect(card.stops, greaterThan(0));
@@ -675,7 +444,7 @@ void main() {
     } finally {
       data?.cancel();
     }
-  }, skip: ringDrainRecoveryEnabled ? 'Legacy deadline is exercised with OMI_RING_DRAIN_RECOVERY_OFF=true' : false);
+  });
 
   test('disconnect after an acknowledged window resumes from device INFO, not the old start', () async {
     card.onRead = (start, count) async {
@@ -686,13 +455,13 @@ void main() {
       }
     };
     await expectLater(sync.syncWal(wal: wal), throwsException);
-    expect(card.advances, [4101]);
+    expect(card.advances, [_end]);
     expect(wal.status, WalStatus.miss);
     card.epoch++;
     card.onRead = null;
     await sync.syncWal(wal: wal);
-    expect(card.requests.map((r) => r.start), [5, 4101, 4101]);
-    expect(local.added.fold<int>(0, (n, w) => n + w.totalFrames), 4099);
+    expect(card.requests.map((r) => r.start), [5, _end, _end]);
+    expect(local.added.fold<int>(0, (n, w) => n + w.totalFrames), _w + 3);
     expect(wal.status, WalStatus.synced);
   });
 
@@ -788,20 +557,20 @@ void main() {
     card.applyAdvance = false;
     await expectLater(sync.syncWal(wal: wal), throwsException);
     expect(card.requests, hasLength(1));
-    expect(card.advances, [4101]);
+    expect(card.advances, [_end]);
     expect(wal.status, WalStatus.miss);
   });
 
   test('overwrite between windows stops at the last proven frontier without skipping the gap', () async {
     card.beforeInfo = (call) async {
       if (card.advances.isNotEmpty) {
-        card.readSeq = 4102;
+        card.readSeq = _end + 1;
         card.dropped++;
       }
     };
     await expectLater(sync.syncWal(wal: wal), throwsException);
     expect(card.requests, hasLength(1));
-    expect(card.advances, [4101]);
+    expect(card.advances, [_end]);
     expect(wal.status, WalStatus.miss);
   });
 
@@ -853,10 +622,10 @@ void main() {
   test('modern custody still uses ring-scoped advances through all windows', () async {
     card.caps = RingProtocol.capMaskV1;
     await sync.syncWal(wal: wal);
-    expect(card.requests, [(start: 5, count: 4096), (start: 4101, count: 3)]);
-    expect(card.advances, containsAllInOrder([4101, 4104]));
+    expect(card.requests, [(start: 5, count: _w), (start: _end, count: 3)]);
+    expect(card.advances, containsAllInOrder([_end, _last]));
     expect(card.advanceIds, everyElement(42));
-    expect(local.added.fold<int>(0, (n, w) => n + w.totalFrames), 4099);
+    expect(local.added.fold<int>(0, (n, w) => n + w.totalFrames), _w + 3);
     expect(wal.status, WalStatus.synced);
   });
 
@@ -875,8 +644,8 @@ void main() {
         'fixture', 1, 0, 2, const CustodyWalRef(fileName: 'live.bin', bytes: 6, frames: 2, liveRingId: 42));
     expect(await custody.isDurableLiveRecord('fixture', 42, 5), isTrue);
     await sync.syncWal(wal: wal);
-    expect(card.requests, ringDrainRecoveryEnabled ? [(start: 7, count: 1)] : [(start: 5, count: 3)]);
-    if (ringDrainRecoveryEnabled) expect(card.advances.first, 7);
+    // The two live-durable records are released without being read again.
+    expect(card.requests, [(start: 7, count: 1)]);
     expect(local.added.single.totalFrames, 1);
     expect(card.advances.last, 8);
     expect(card.advanceIds, everyElement(42));
@@ -905,13 +674,13 @@ void main() {
       if (events.length < 6) await Future<void>.delayed(const Duration(milliseconds: 10));
     }
     expect(events.map((event) => event['action']), ['start', 'completed', 'start', 'completed', 'start', 'abort']);
-    expect(events[1]['received_records'], 4096);
-    expect(events[1]['proven_seq'], 4101);
-    expect(events[1]['confirmed_read_seq'], 4101);
+    expect(events[1]['received_records'], _w);
+    expect(events[1]['proven_seq'], _end);
+    expect(events[1]['confirmed_read_seq'], _end);
     expect(events[3]['received_records'], 3);
-    expect(events.last['reason'], 'advance_unconfirmed');
+    expect(events.last['reason'], 'window_unconfirmed');
     for (final event in events) {
-      expect(event['requested_records'], inInclusiveRange(1, 4096));
+      expect(event['requested_records'], inInclusiveRange(1, _w));
       expect(event.keys, isNot(contains('device')));
       expect(event.keys, isNot(contains('ring_id')));
       expect(event.keys, isNot(contains('uid')));

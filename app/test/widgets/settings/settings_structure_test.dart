@@ -328,7 +328,6 @@ void main() {
       en.speechProfile,
       en.identifyingOthers,
       en.voiceResponseMode,
-      en.transcribeLaterTitle,
       en.templateRouting,
       en.userId,
       en.deleteAccountTitle,
@@ -385,7 +384,6 @@ void main() {
       en.voiceResponseMode,
       en.conversationTimeout,
       en.templateRouting,
-      en.transcribeLaterTitle,
     ]);
     expect(pageTitles['settings_page_notifications'], [en.notifications, en.conversationDisplay, en.appearance]);
     expect(pageTitles['settings_page_privacy'], [en.dataProtection, en.exportAllData, en.importData]);

@@ -7,6 +7,31 @@
       "expressions": [
         "f'{label}: {text}'"
       ]
+    },
+    "backend/testing/pipeline_lab/ideal/packet.py": {
+      "blob": "7b997e8661f1339c6e4b5d0dc45f7ac7179bb4a3",
+      "expressions": [
+        "f'{line[\"line\"]} {line[\"local\"]} [{line[\"recording\"]}] {line[\"speaker\"]}: {line[\"text\"]}{dup}'",
+        "f'S{local_numbers[raw]}'"
+      ]
+    },
+    "backend/testing/pipeline_lab/ideal/hourpass.py": {
+      "blob": "b15a223417a09cddedd3d91ca4613912e9763f80",
+      "expressions": [
+        "f\"{x['line']} {x['local']} [{x['recording']}] {x['speaker']}: {x['text']}\""
+      ]
+    },
+    "backend/testing/pipeline_lab/ideal/jevhome.py": {
+      "blob": "64a729827ec7d2455aa9bcbbfef8d022bb3eda25",
+      "expressions": [
+        "f\"{who}: {line['text']}\""
+      ]
+    },
+    "backend/testing/pipeline_lab/ideal/review.py": {
+      "blob": "5abdc555fe53dc5e4191b2b2920b46b778a083f9",
+      "expressions": [
+        "f\"{x['line']} {x['local']} {x['speaker']}: {x['text']}\""
+      ]
     }
   },
   "line_count": {
@@ -584,5 +609,68 @@
       "f\"Stretch {lines[0]['start'].astimezone(tz):%H:%M} to {group['end'].astimezone(tz):%H:%M}.\\n\\nTranscript:\\n{text}\"",
       "f\"Transcript:\\n{text}\\n\\nStretch {lines[0]['start'].astimezone(tz):%H:%M} to {group['end'].astimezone(tz):%H:%M}.\""
     ]
+  },
+  "december_9_firestore": {
+    "approval": "Adam explicitly approved these 17 exact upstream Firestore budget findings for the December 8 sync on 2026-12-09 America/Chicago.",
+    "base": "8125373907a8ab7d68256dc648422f72cff45e97",
+    "upstream": "1d68e5b33b2e270c85b1b0aa5d4cdb128f2a437d",
+    "collections": {
+      "record_custody_recoveries": {
+        "sites": {
+          "backend/database/record_custody_append.py": "b0a500fc9926531f4f264dab28b5993504ac8ed0",
+          "backend/database/record_custody_receipts.py": "ef9b96d1ea103eb3987bc715e7ca87e512f4972c"
+        }
+      }
+    },
+    "dynamic": {
+      "backend/database/batch_pipeline_coalescing.py::f'{namespace}_coalesce_groups'": {
+        "blob": "fb2ad277b334fcbf8104929f70bb3c226af59823"
+      },
+      "backend/database/batch_pipeline_coalescing.py::f'{namespace}_coalesce_quota'": {
+        "blob": "fb2ad277b334fcbf8104929f70bb3c226af59823"
+      },
+      "backend/database/batch_pipeline_coalescing_completion.py::f'{namespace}_intakes'": {
+        "blob": "60ab512770ef1c301a1c92e202c843076affc273"
+      },
+      "backend/database/batch_pipeline_conversation_purge.py::f'{namespace}_jobs'": {
+        "blob": "11df0c056f48609ea4dc2f0965fdd207a77d16fe"
+      },
+      "backend/database/batch_pipeline_conversation_purge.py::f'{namespace}_results'": {
+        "blob": "11df0c056f48609ea4dc2f0965fdd207a77d16fe"
+      },
+      "backend/database/batch_pipeline_conversation_purge.py::f'{namespace}_{table}'": {
+        "blob": "11df0c056f48609ea4dc2f0965fdd207a77d16fe"
+      },
+      "backend/database/batch_pipeline_record_lease_recovery.py::namespace + '_jobs'": {
+        "blob": "3b9f19e619e885f52d47547169c62e088c2df3c9"
+      },
+      "backend/database/batch_pipeline_store.py::f'{self.namespace}_jobs'": {
+        "blob": "90bb1e5e3e4d01739a97f8209d231bf1d3b6e80f"
+      },
+      "backend/database/conversations.py::f'batch_pipeline_{current_stage()}_jobs'": {
+        "blob": "79c0fe18414ab8c9cc90f3c8121811000d4e7715"
+      },
+      "backend/database/record_recovery_gate.py::collection_name('sync_content_ledger')": {
+        "blob": "7647b18e442ea479dc4e3b08649eceb2e686b160"
+      },
+      "backend/database/record_recovery_gate.py::namespace + '_intakes'": {
+        "blob": "7647b18e442ea479dc4e3b08649eceb2e686b160"
+      },
+      "backend/database/record_recovery_gate.py::namespace + '_jobs'": {
+        "blob": "7647b18e442ea479dc4e3b08649eceb2e686b160"
+      },
+      "backend/scripts/redrive_staging_inputs.py::f'{NAMESPACE}_jobs'": {
+        "blob": "a0b83539ffe1614c5dc57e61e32923b40a06e464"
+      },
+      "backend/scripts/redrive_staging_inputs.py::f'{NAMESPACE}_results'": {
+        "blob": "a0b83539ffe1614c5dc57e61e32923b40a06e464"
+      },
+      "backend/utils/batch_pipeline/no_speech.py::f'{store.namespace}_jobs'": {
+        "blob": "d6e4fd6af11491b5641439db85f4f9379f8574f1"
+      },
+      "backend/utils/batch_pipeline/record_lease_append.py::store.namespace + '_jobs'": {
+        "blob": "6cb098e2bccaad924b8d3182bcb4bad64033c3fa"
+      }
+    }
   }
 }

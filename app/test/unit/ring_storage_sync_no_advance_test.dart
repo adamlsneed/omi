@@ -153,12 +153,17 @@ class _FakeRingDevice implements DeviceConnection {
     required int? expectedRingId,
   }) async {
     advanceCalls.add(newReadSeq);
+    // Like the pendant, a successful ADVANCE moves the INFO read pointer.
     ringInfo = RingInfo(
         readSeq: newReadSeq,
         writeSeq: ringInfo.writeSeq,
         capacityPackets: ringInfo.capacityPackets,
         droppedPackets: ringInfo.droppedPackets,
-        packetSize: ringInfo.packetSize);
+        packetSize: ringInfo.packetSize,
+        advertisedCaps: ringInfo.advertisedCaps,
+        contractVersion: ringInfo.contractVersion,
+        ringId: ringInfo.ringId,
+        infoBytes: ringInfo.infoBytes);
     return const RingCommandAck(status: RingProtocol.ackOk);
   }
 
@@ -665,9 +670,6 @@ void main() {
               readSeq: 5, writeSeq: 5 + recordCount, capacityPackets: 100, droppedPackets: 0, packetSize: 444));
       final local = _FakeLocalSync();
       final custody = _BlockedCustody();
-      addTearDown(() {
-        if (!custody.firstRecord.isCompleted) custody.firstRecord.complete(false);
-      });
       final wal = ringWal()..storageTotalBytes = recordCount * 444;
       final timers = <_ManualTimer>[];
       final sync = syncWith(local, card, wal, transferTimer: (_, callback) {

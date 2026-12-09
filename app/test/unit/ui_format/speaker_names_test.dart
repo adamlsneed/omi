@@ -76,7 +76,7 @@ void main() {
     final meta = ConversationDetailMeta.participants(rows,
         you: 'You',
         personName: (id) => id == 'known' ? 'Ada' : 'Bo',
-        speakers: ConversationSpeakers(status: 'resolved', participantSpeakerIds: [2, 3, 4, 5, 6]));
+        speakers: const ConversationSpeakers(status: 'resolved', participantSpeakerIds: [2, 3, 4, 5, 6]));
     expect(meta.named, ['Ada']);
     expect(meta.unnamed, 1);
     expect(meta.uncounted, isFalse);

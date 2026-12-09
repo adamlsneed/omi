@@ -158,7 +158,7 @@ extension DeviceChunkPersistence on LocalWalSync {
               ? WalRingPosition(downloadRingId, downloadSeqStart!, 0, recordFrameCounts)
               : null,
           downloadFileBytes: downloadRingId != null ? data.length : null,
-          fileSha256: sha256.convert(data).toString(),
+          fileSha256: downloadRingId != null ? sha256.convert(data).toString() : null,
           clockRun: clockRun,
           onDeviceOnly: phoneOnly,
           capturedOnDeviceOnly: phoneOnly ? true : null);
@@ -171,103 +171,5 @@ extension DeviceChunkPersistence on LocalWalSync {
       releaseStorageAdmission(data.length);
       rethrow;
     }
-  }
-}
-
-/// Experimental ledger write only. Callers must bind corroborate/current to the admitted
-/// source, epoch and immutable range. This helper cannot send a release command.
-extension CandidateOwnerPromotion on LocalWalSyncImpl {
-  Future<bool> persistCorroboratedChunk(Wal wal, CustodyWalRef ref, List<int> frameCounts, int generation,
-      bool Function() current, Future<bool> Function() corroborate) async {
-    final counts = List<int>.unmodifiable(frameCounts),
-        owner = ref.ownerUid,
-        start = ref.downloadSeqStart,
-        end = ref.downloadSeqEnd,
-        ring = ref.downloadRingId;
-    if (owner == null ||
-        owner.isEmpty ||
-        owner == 'legacy' ||
-        ring == null ||
-        ring == 0 ||
-        start == null ||
-        start < 0 ||
-        end == null ||
-        end <= start ||
-        end - start != counts.length ||
-        counts.length > 4096 ||
-        counts.any((n) => n < 0 || n > 444) ||
-        counts.fold<int>(0, (a, b) => a + b) != ref.frames ||
-        ref.frames <= 0 ||
-        ref.bytes <= 0 ||
-        path.basename(ref.fileName) != ref.fileName ||
-        !RegExp(r'^[a-f0-9]{64}$').hasMatch(ref.fileSha256 ?? '')) return false;
-    bool live() =>
-        _isCurrent(generation) && _currentWalOwnerUid() == owner && current() && _activeWals.containsIdentity(wal);
-    bool matches(Wal w) =>
-        w.id == wal.id &&
-        w.ownerUid == owner &&
-        w.storage == WalStorage.disk &&
-        w.status != WalStatus.corrupted &&
-        w.device == ref.downloadDeviceId &&
-        w.filePath == ref.fileName &&
-        w.fileSha256 == ref.fileSha256 &&
-        w.totalFrames == ref.frames;
-    bool plain(Wal w) =>
-        matches(w) &&
-        w.downloadRingId == null &&
-        w.downloadSeqStart == null &&
-        w.downloadSeqEnd == null &&
-        w.downloadFileBytes == null &&
-        w.ringPosition == null;
-    if (!live() || !plain(wal) || !await corroborate() || !live()) return false;
-    return _enqueueBuffer(() async {
-      if (!live() || !plain(wal) || !await hasDurableWal(wal, admittedGeneration: generation) || !live()) return false;
-      final rows = (await WalFileManager.loadIndexedWals()).where((r) => r.filePath == ref.fileName).toList();
-      if (!live() || rows.length != 1 || !plain(rows.single)) return false;
-      final resolved = await Wal.getFilePath(ref.fileName);
-      if (resolved == null || !live()) return false;
-      final f = File(resolved);
-      if (await f.length() != ref.bytes ||
-          (await sha256.bind(f.openRead()).first).toString() != ref.fileSha256 ||
-          !live() ||
-          !plain(wal)) return false;
-      wal
-        ..downloadRingId = ring
-        ..downloadSeqStart = start
-        ..downloadSeqEnd = end
-        ..downloadFileBytes = ref.bytes;
-      if (WalSourcePositions.enabled) wal.ringPosition = WalRingPosition(ring, start, 0, counts);
-      bool accepted = false;
-      try {
-        if (!await _saveWalsToFile(generation) || !live()) return false;
-        final saved = (await WalFileManager.loadIndexedWals()).where((r) => r.filePath == ref.fileName).toList();
-        if (!live() ||
-            saved.length != 1 ||
-            !matches(saved.single) ||
-            saved.single.downloadSeqStart != start ||
-            saved.single.downloadSeqEnd != end ||
-            saved.single.downloadRingId != ring ||
-            saved.single.downloadFileBytes != ref.bytes) return false;
-        accepted = await walFileManagerCustodyValidator(ref) && live();
-        return accepted;
-      } catch (_) {
-        return false;
-      } finally {
-        if (!accepted &&
-            _isCurrent(generation) &&
-            _currentWalOwnerUid() == owner &&
-            _activeWals.containsIdentity(wal)) {
-          wal
-            ..downloadRingId = null
-            ..downloadSeqStart = null
-            ..downloadSeqEnd = null
-            ..downloadFileBytes = null
-            ..ringPosition = null;
-          try {
-            await _saveWalsToFile(generation);
-          } catch (_) {/* Index inventory retains the unpositioned retry. */}
-        }
-      }
-    });
   }
 }
