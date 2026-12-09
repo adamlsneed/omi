@@ -142,20 +142,16 @@ class CheckPostHogConfig(unittest.TestCase):
         head = '33b437bbef49d37be1ac662f7de3f0af501e7d59'
         upstream = '1d68e5b33b2e270c85b1b0aa5d4cdb128f2a437d'
         registry = {'events': [{'wire_name': 'Legacy', 'status': 'active'}]}
-        def run_context(*, origin='https://github.com/adamlsneed/omi.git', candidate=head,
-                        incoming=upstream, changed=False, ancestry=True, untracked=False):
+        def run_context(*, origin='https://github.com/adamlsneed/omi.git', descends=(head, upstream),
+                        changed=False, ancestry=True, untracked=False):
             def git(args, **kwargs):
                 command = args[1:]
                 if command == ['remote', 'get-url', 'origin']:
                     return SimpleNamespace(returncode=0, stdout=origin)
-                if command == ['rev-parse', 'HEAD']:
-                    return SimpleNamespace(returncode=0, stdout=candidate)
-                if command == ['rev-parse', '--verify', 'MERGE_HEAD']:
-                    return SimpleNamespace(returncode=0, stdout=incoming)
+                if command[:2] == ['merge-base', '--is-ancestor'] and command[3] == 'HEAD':
+                    return SimpleNamespace(returncode=0 if command[2] in descends else 1, stdout='')
                 if command[:2] == ['merge-base', '--is-ancestor']:
                     return SimpleNamespace(returncode=0 if ancestry else 1, stdout='')
-                if command == ['merge-base', 'HEAD', 'origin/main']:
-                    return SimpleNamespace(returncode=0, stdout=base)
                 if command[:2] == ['diff', '--quiet']:
                     return SimpleNamespace(returncode=int(changed), stdout='')
                 if command[:2] == ['ls-files', '--others']:
@@ -166,8 +162,8 @@ class CheckPostHogConfig(unittest.TestCase):
             with run_context():
                 self.assertEqual(check.inherited_active_coverage(base), {'Legacy'})
                 self.assertEqual(check.inherited_active_coverage('wrong'), set())
-            for changes in ({'origin': 'https://github.com/other/omi'}, {'incoming': 'wrong'},
-                            {'candidate': 'wrong'}, {'changed': True}, {'ancestry': False}, {'untracked': True}):
+            for changes in ({'origin': 'https://github.com/other/omi'}, {'descends': (head,)},
+                            {'descends': (upstream,)}, {'changed': True}, {'ancestry': False}, {'untracked': True}):
                 with run_context(**changes):
                     self.assertEqual(check.inherited_active_coverage(base), set())
 

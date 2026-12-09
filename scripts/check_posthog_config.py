@@ -385,25 +385,14 @@ def inherited_active_coverage(ref):
         'https://github.com/adamlsneed/omi', 'git@github.com:adamlsneed/omi',
     }:
         return set()
-    head = git('rev-parse', 'HEAD')
-    if head.returncode:
+    # Fix commits on the sync branch, the PR's synthetic merge and the main push all descend from both.
+    if any(git('merge-base', '--is-ancestor', commit, 'HEAD').returncode for commit in (fork_head, upstream)):
         return set()
-    if head.stdout.strip() == fork_head:
-        incoming = git('rev-parse', '--verify', 'MERGE_HEAD')
-        if incoming.returncode or incoming.stdout.strip() != upstream:
-            return set()
-    else:
-        parents = git('show', '-s', '--format=%P', 'HEAD')
-        clean = git('diff', '--quiet', 'HEAD', '--')
-        if parents.returncode or parents.stdout.split() != [fork_head, upstream] or clean.returncode:
-            return set()
     ancestor = git('merge-base', '--is-ancestor', adoption, upstream)
-    root = git('merge-base', 'HEAD', 'origin/main')
     paths = (EVENT_REGISTRY, SOURCE, 'contracts/analytics/posthog', 'scripts/check_event_registry.py', 'scripts/posthog')
     unchanged = git('diff', '--quiet', upstream, '--', *paths)
     untracked = git('ls-files', '--others', '--exclude-standard', '--', *paths)
-    if (ancestor.returncode or root.returncode or root.stdout.strip() != fork_base or unchanged.returncode
-            or untracked.returncode or untracked.stdout.strip()):
+    if ancestor.returncode or unchanged.returncode or untracked.returncode or untracked.stdout.strip():
         return set()
     registry = base_doc(adoption, EVENT_REGISTRY)
     config = base_doc(adoption, SOURCE)

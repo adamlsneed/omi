@@ -686,17 +686,11 @@ def accepted_snapshot_signal(root: Path, errors: list[str]) -> bool:
             'https://github.com/adamlsneed/omi', 'git@github.com:adamlsneed/omi',
         }:
             return False
-        head = git('rev-parse', 'HEAD')
         if git('rev-parse', f'{_SNAPSHOT_HEAD}^') != _SNAPSHOT_BASE:
             return False
-        if head == _SNAPSHOT_HEAD:
-            return (git('rev-parse', 'MERGE_HEAD') == _SNAPSHOT_UPSTREAM and
-                    git('merge-base', 'HEAD', 'origin/main') == _SNAPSHOT_BASE)
-        parents = git('show', '-s', '--format=%P', 'HEAD').split()
-        if parents != [_SNAPSHOT_HEAD, _SNAPSHOT_UPSTREAM]:
-            return False
-        # Post-merge reuse is for the exact committed integration only.
-        return subprocess.run(['git', 'diff', '--quiet', 'HEAD', '--'], cwd=root).returncode == 0
+        # Fix commits on the sync branch, the PR's synthetic merge and the main push all descend from both.
+        return all(subprocess.run(['git', 'merge-base', '--is-ancestor', commit, 'HEAD'], cwd=root).returncode == 0
+                   for commit in (_SNAPSHOT_HEAD, _SNAPSHOT_UPSTREAM))
     except (OSError, subprocess.SubprocessError):
         return False
 

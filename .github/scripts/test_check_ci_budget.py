@@ -631,35 +631,34 @@ class SnapshotSignalAcceptanceTests(unittest.TestCase):
         import check_ci_budget as checker
         values = {
             ('remote', 'get-url', 'origin'): 'https://github.com/adamlsneed/omi.git',
-            ('rev-parse', 'HEAD'): checker._SNAPSHOT_HEAD,
             ('rev-parse', f'{checker._SNAPSHOT_HEAD}^'): checker._SNAPSHOT_BASE,
-            ('rev-parse', 'MERGE_HEAD'): checker._SNAPSHOT_UPSTREAM,
-            ('merge-base', 'HEAD', 'origin/main'): checker._SNAPSHOT_BASE,
         }
+        descends = {checker._SNAPSHOT_HEAD, checker._SNAPSHOT_UPSTREAM}
+
         def command(args, **kwargs):
             return values[tuple(args[1:])]
-        with patch.object(checker.subprocess, 'check_output', side_effect=command):
+
+        def ancestry(args, **kwargs):
+            assert args[1:3] == ['merge-base', '--is-ancestor'] and args[4] == 'HEAD', args
+            return type('Result', (), {'returncode': 0 if args[3] in descends else 1})()
+        with patch.object(checker.subprocess, 'check_output', side_effect=command), \
+             patch.object(checker.subprocess, 'run', side_effect=ancestry):
             def check(errors=None):
                 return checker.accepted_snapshot_signal(Path('.'), errors or [checker._SNAPSHOT_SIGNAL])
             self.assertTrue(check())
             self.assertFalse(check([checker._SNAPSHOT_SIGNAL, 'extra finding']))
             self.assertFalse(check(['internal time-to-signal budget 52 exceeds cap 49']))
             self.assertFalse(check(['PR linux budget 14401 exceeds cap 14400']))
-            for key in [('rev-parse', 'MERGE_HEAD'), ('merge-base', 'HEAD', 'origin/main'),
-                        ('remote', 'get-url', 'origin')]:
+            for key in [('rev-parse', f'{checker._SNAPSHOT_HEAD}^'), ('remote', 'get-url', 'origin')]:
                 old = values[key]
                 values[key] = 'wrong'
                 self.assertFalse(check())
                 values[key] = old
-            values[('rev-parse', 'HEAD')] = 'later'
-            values[('show', '-s', '--format=%P', 'HEAD')] = f'{checker._SNAPSHOT_HEAD} {checker._SNAPSHOT_UPSTREAM}'
-            with patch.object(checker.subprocess, 'run') as run:
-                run.return_value.returncode = 0
-                self.assertTrue(check())
-                run.return_value.returncode = 1
+            for missing in (checker._SNAPSHOT_HEAD, checker._SNAPSHOT_UPSTREAM):
+                descends.discard(missing)
                 self.assertFalse(check())
-                values[('show', '-s', '--format=%P', 'HEAD')] = f'{checker._SNAPSHOT_HEAD} wrong'
-                self.assertFalse(check())
+                descends.add(missing)
+            self.assertTrue(check())
 
 
 if __name__ == "__main__":
