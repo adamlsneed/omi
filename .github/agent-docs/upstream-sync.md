@@ -130,10 +130,10 @@ If an apparent upstream failure needs attribution, reproduce it in an isolated
 checkout of the selected upstream revision. Attribution does not turn a failure
 into a pass. Repair the fork integration or identify a genuine external blocker.
 
-Batch fixes and local verification before pushing. A new push cancels in-flight
-CI. Avoid repeating broad checks after an unchanged successful run unless a new
-failure or source change justifies it. Do not set a global `TZ`; it can leak into
-the launched Mac app and display incorrect local times.
+Batch fixes and local verification before pushing. Avoid repeating broad checks
+after an unchanged successful run unless a new failure or source change justifies
+it. Do not set a global `TZ`; it can leak into the launched Mac app and display
+incorrect local times.
 
 ## 5. Review workflow and signing changes
 
@@ -143,15 +143,16 @@ Resolve compatibility issues autonomously while retaining the fork's identities,
 hosted services and release destinations. These changes require careful review
 and verification, not an automatic stop for Adam.
 
-Preserve individually disabled Actions workflows when restoring globally paused
-Actions. Keep cloud/backend deploy workflows disabled. Classify new workflows by
-behavior as well as names, including deployment commands and added secret access.
+Actions is off for the whole fork; never re-enable it during a sync. If Adam turns
+it back on, preserve individually disabled workflows. Keep cloud/backend deploy
+workflows disabled. Classify new workflows by behavior as well as names, including
+deployment commands and added secret access.
 After merge, immediately disable newly introduced upstream deploy workflows and
 cancel any triggered run; verify `disabled_manually` through the Actions API.
 Do not release while a deployment workflow remains unintentionally enabled.
 The fork must never receive upstream deployment credentials.
 
-## 6. Push, PR, verify final CI, and merge
+## 6. Push, PR, and merge
 
 Prepare a PR body outside the repository, covering the exact upstream range and
 versions, retained/replaced fork capabilities, conflict resolutions, and actual
@@ -166,9 +167,10 @@ Set `OMI_PR_BODY_FILE` to that file for the normal pre-push gate. The fork's
 `PRE_PUSH_SKIP_BACKEND_UNIT_TESTS=1` matches its backend CI policy; it does not skip
 mirror verification or other checks. Push the task branch normally. Create or
 update a PR explicitly against `adamlsneed/omi`, never BasedHardware, and attach
-it to the task. Use current CI diagnostics for the final PR head. Fix failures
-and rerun affected checks before merging; never merge while required checks are
-pending or failed. Review changed scope and unresolved findings as well.
+it to the task. With Actions off, the pre-push gate on the final PR head is the
+merge proof: fix failures and rerun affected checks before pushing, and record
+the local results in the PR body. Review changed scope and unresolved findings as
+well.
 
 Merge with `gh pr merge <PR> -R adamlsneed/omi --merge`. Close obsolete sync issues
 only after their causes are resolved. Fetch origin and fast-forward the primary
