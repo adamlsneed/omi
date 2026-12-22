@@ -47,6 +47,26 @@ class ApprovedSnapshotTests(unittest.TestCase):
             self.assertFalse(policy.accepted_outline_speaker(root, path, source, row['base']))
             self.assertFalse(policy.accepted_sync_firestore(root, row['base']))
 
+    def test_sync_flags_require_all_review_inputs_and_only_listed_diagnostics(self):
+        policy = fork_sync_acceptance
+        row = policy.ACCEPTANCE['december_22_sync']
+        review = row['flag_reviews']
+        with tempfile.TemporaryDirectory() as tmp, patch.object(policy, 'december_22_snapshot', return_value=row):
+            root = Path(tmp)
+            (root / 'config').mkdir()
+            for name in review['blobs']:
+                source = subprocess.check_output(['git', 'show', row['upstream'] + ':' + name])
+                (root / name).write_bytes(source)
+            findings = policy.accepted_flag_findings(root, row['base'])
+            self.assertEqual(len(findings), 85)
+            self.assertNotIn('unlisted review', findings)
+            for name in review['blobs']:
+                path = root / name
+                source = path.read_bytes()
+                path.write_bytes(source + b' ')
+                self.assertFalse(policy.accepted_flag_findings(root, row['base']))
+                path.write_bytes(source)
+
     def test_speaker_acceptance_is_exact_and_still_reported(self):
         path = 'backend/utils/example.py'
         source = 'label = f"{speaker_id}"\n'

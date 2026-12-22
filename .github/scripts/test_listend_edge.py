@@ -119,7 +119,8 @@ class Upgrade(unittest.TestCase):
 class Guards(unittest.TestCase):
     def test_manifest_runners_match_listend_helm(self):
         def helm_pin(workflow, job):
-            jobs = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())["jobs"]
+            directory = "disabled-workflows" if workflow == "gcp_backend_listen_helm.yml" else "workflows"
+            jobs = yaml.safe_load((ROOT / ".github" / directory / workflow).read_text())["jobs"]
             steps = jobs[job]["steps"]
             setup, = [s for s in steps if s.get("uses", "").startswith("azure/setup-helm@")]
             return setup["with"]["version"]

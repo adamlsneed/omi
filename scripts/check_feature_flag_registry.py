@@ -46,7 +46,7 @@ from feature_flag_registry import (
     validate_registry,
 )
 from fork_policy import first_rule_base, mirrors_upstream, upstream_base
-from fork_sync_acceptance import accepted_entry
+from fork_sync_acceptance import accepted_entry, accepted_flag_findings
 
 AS_OF = re.compile(r"<!-- feature-flag-registry as-of: (\d{4}-\d{2}-\d{2}) -->")
 
@@ -587,6 +587,13 @@ def write_admission_baseline(root: Path) -> None:
     )
 
 
+def report_flag_findings(root: Path, base_sha: str, errors: list[str], warnings: list[str]) -> list[str]:
+    approved = accepted_flag_findings(root, base_sha) if base_sha and errors else set()
+    for error in sorted(set(errors) & approved):
+        warnings.append(f"UPSTREAM REVIEW TRANSITION: {error} (approved snapshot debt)")
+    return sorted(set(errors) - approved)
+
+
 def check_fast(root: Path, changed_files: list[str], base: str, *, as_of: date | None = None) -> list[str]:
     """Pre-push tier: the admission gate on registry rows, and new reads in the changed files only."""
     current_date = as_of or datetime.now(timezone.utc).date()
@@ -631,7 +638,11 @@ def check_fast(root: Path, changed_files: list[str], base: str, *, as_of: date |
         for read in extract_file_reads(path, text, known):
             if read.key not in known and read.key not in grandfathered:
                 errors.append(f"{read.path}:{read.line}: unregistered feature flag: {read.key}")
-    return sorted(set(errors))
+    warnings: list[str] = []
+    remaining = report_flag_findings(root, base_sha, errors, warnings)
+    for warning in warnings:
+        print(warning)
+    return remaining
 
 
 def check(root: Path, *, check_render: bool = True, as_of: date | None = None) -> tuple[list[str], list[str]]:
@@ -691,6 +702,7 @@ def check(root: Path, *, check_render: bool = True, as_of: date | None = None) -
     # committed baseline requires a merge-base for its shrink-only contract.
     touched = set(flags)
     removed_baseline_rows: dict[str, Any] = {}
+    base_sha = ""
     base: dict[str, Any] | None = None
     base_flags: dict[str, Any] | None = None
     previous_admission: dict[str, Any] | None = None
@@ -870,7 +882,7 @@ def check(root: Path, *, check_render: bool = True, as_of: date | None = None) -
         print(f"FLAG_BASELINE_DEBT n={len(baseline)} past_due={len(baseline_overdue)}")
     print(f"FLAG_OVERDUE_COUNT n={len(in_grace_rows - beyond_grace_rows)}")
     print(f"FLAG_DARK_OVER_14D n={dark_over_14d}")
-    return sorted(set(errors)), warnings
+    return report_flag_findings(root, base_sha, errors, warnings), warnings
 
 
 def main() -> int:

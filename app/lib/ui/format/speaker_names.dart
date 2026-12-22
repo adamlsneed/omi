@@ -129,7 +129,9 @@ class SpeakerNames {
       if (segment.isUnplacedSpeech ||
           !hasSpeakerEvidence(segment) ||
           segment.isUser ||
-          segment.speakerId == omiSpeakerId) continue;
+          segment.speakerId == omiSpeakerId) {
+        continue;
+      }
       ordinals.putIfAbsent(segment.speakerId, () => ordinals.length + 1);
     }
     return ordinals;
@@ -143,7 +145,9 @@ class SpeakerNames {
       if (segment.isUnplacedSpeech ||
           !hasSpeakerEvidence(segment) ||
           segment.isUser ||
-          segment.speakerId == omiSpeakerId) continue;
+          segment.speakerId == omiSpeakerId) {
+        continue;
+      }
       final start = segment.start, end = segment.end;
       if (!start.isFinite || !end.isFinite || start < 0 || end <= start) continue;
       ranges.putIfAbsent(segment.speakerId, () => []).add((start, end));

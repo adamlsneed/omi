@@ -84,7 +84,7 @@ class ListendAdmissionTest(unittest.TestCase):
                 self.assertNotEqual(self.admit(**env).returncode, 0)
 
     def test_prod_job_requires_credentialless_admission(self):
-        workflow = yaml.safe_load((ROOT / ".github/workflows/gcp_backend_listen_helm.yml").read_text())
+        workflow = yaml.safe_load((ROOT / ".github/disabled-workflows/gcp_backend_listen_helm.yml").read_text())
         self.assertIn("deploy-gke-backend-prod", workflow["concurrency"]["group"])
         self.assertFalse(workflow["concurrency"]["cancel-in-progress"])
         jobs = workflow["jobs"]

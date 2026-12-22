@@ -113,7 +113,7 @@ checks:
     reason: "prove the shared metric alert-policy helper behind the 5xx, request-storm and missing-index alerts is idempotent; registered after the test sat unwired since it was added"
   - id: cloud-run-traffic-revision-extract-tests
     command: ["python3", ".github/scripts/test_extract_single_cloud_run_traffic_revision.py"]
-    triggers: [".github/scripts/extract_single_cloud_run_traffic_revision.py", ".github/workflows/desktop_backend_auto_dev.yml", ".github/workflows/desktop_backend_prod.yml", ".github/workflows/desktop_backend_recover_prod.yml", ".github/scripts/test_extract_single_cloud_run_traffic_revision.py", ".github/checks-manifest.yaml"]
+    triggers: [".github/scripts/extract_single_cloud_run_traffic_revision.py", ".github/disabled-workflows/desktop_backend_auto_dev.yml", ".github/workflows/desktop_backend_prod.yml", ".github/workflows/desktop_backend_recover_prod.yml", ".github/scripts/test_extract_single_cloud_run_traffic_revision.py", ".github/checks-manifest.yaml"]
     lanes: ["local", "ci"]
     reason: "prove the desktop-backend deploys read exactly one serving revision and ignore zero-traffic tags; registered after the test sat unwired since it was added"
   - id: grafana-business-tests
@@ -123,22 +123,22 @@ checks:
     reason: "prove Business org provisioning is idempotent, refuses the monitoring org, and writes private token receipts; registered after the test sat unwired since it was added"
   - id: listen-control-pin-tests
     command: ["python3", ".github/scripts/test_listen_control_pin.py"]
-    triggers: [".github/workflows/gcp_backend_listen_helm.yml", ".github/scripts/test_listen_control_pin.py", ".github/checks-manifest.yaml"]
+    triggers: [".github/disabled-workflows/gcp_backend_listen_helm.yml", ".github/scripts/test_listen_control_pin.py", ".github/checks-manifest.yaml"]
     lanes: ["local", "ci"]
     reason: "prove the listen Helm deploy pins its control chart values; registered after the test sat unwired since it was added"
   - id: listen-probe-reconcile-tests
     command: ["python3", ".github/scripts/test_reconcile_listen_probe.py"]
-    triggers: [".github/workflows/gcp_backend_listen_helm.yml", ".github/scripts/reconcile_listen_probe.py", ".github/scripts/test_reconcile_listen_probe.py", ".github/checks-manifest.yaml"]
+    triggers: [".github/disabled-workflows/gcp_backend_listen_helm.yml", ".github/scripts/reconcile_listen_probe.py", ".github/scripts/test_reconcile_listen_probe.py", ".github/checks-manifest.yaml"]
     lanes: ["local", "ci"]
     reason: "SCA-9559: a probe handler left on the live Deployment outside the release makes every listen upgrade invalid (redeploy stuck 2026-12-17); prove the pre-upgrade reconcile reads the deploy argv, matches the container by name, and patches only a drifted probe in one atomic patch"
   - id: listend-live-edge-tests
     command: ["python3", ".github/scripts/test_listend_edge.py"]
-    triggers: [".github/workflows/repo-checks.yml", ".github/workflows/gcp_backend_listen_helm.yml", ".github/scripts/listend_edge.py", ".github/scripts/listend_edge_guard.py", ".github/scripts/test_listend_edge.py", "backend/scripts/listen_canary_preflight.py", "backend-go/deploy/listend/**", "backend/scripts/listen_canary_routes.py", ".github/checks-manifest.yaml"]
+    triggers: [".github/workflows/repo-checks.yml", ".github/disabled-workflows/gcp_backend_listen_helm.yml", ".github/scripts/listend_edge.py", ".github/scripts/listend_edge_guard.py", ".github/scripts/test_listend_edge.py", "backend/scripts/listen_canary_preflight.py", "backend-go/deploy/listend/**", "backend/scripts/listen_canary_routes.py", ".github/checks-manifest.yaml"]
     lanes: ["local", "ci"]
     reason: "Reject unrelated live listend Helm changes, stale revisions and unsafe LEP1 admission offline."
   - id: listend-dark-release-tests
     command: ["python3", ".github/scripts/test_listend_dark_release.py"]
-    triggers: [".github/workflows/gcp_backend.yml", ".github/workflows/gcp_backend_listen_helm.yml", ".github/scripts/admit-listend-dark.sh", ".github/scripts/run-listend-dark-helm.sh", ".github/scripts/verify-listend-image.sh", ".github/scripts/test_listend_dark_release.py", ".github/checks-manifest.yaml"]
+    triggers: [".github/workflows/gcp_backend.yml", ".github/disabled-workflows/gcp_backend_listen_helm.yml", ".github/scripts/admit-listend-dark.sh", ".github/scripts/run-listend-dark-helm.sh", ".github/scripts/verify-listend-image.sh", ".github/scripts/test_listend_dark_release.py", ".github/checks-manifest.yaml"]
     lanes: ["local", "ci"]
     reason: "exercise dark Helm dispatch refusals, initial-install rollback binding, and the relay publisher OCI index verification offline"
   - id: plugins-platform-digest-tests

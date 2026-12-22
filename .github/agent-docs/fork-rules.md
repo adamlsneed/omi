@@ -114,10 +114,23 @@ The outline speaker acceptance follows its pinned base, bytes and ancestry, so f
 commits, the PR's synthetic merge and the main push qualify while later syncs do not.
 
 The December 22 integration uses fork base 1137b791b8 and BasedHardware
-fcfadfea0d. Adam approved only the enumerated file growth, the simulator
-speaker expression and three export collection expressions in the
+fcfadfea0d. Adam approved the enumerated file growth, simulator speaker
+expression, three export collection expressions and 85 flag review diagnostics in the
 `december_22_sync` inventory. The two new client files were split to meet
 the normal limit. New Firestore retention and PostHog keep-list rules use
 their upstream adoption parents for exact imported registries. The flag
 admission baseline uses its original upstream seed. Local edits and later
 integrations retain normal comparisons.
+
+## Standing sync approval from December 22, 2026
+
+For each future sync, automatically inventory inherited file growth on the
+backend and existing clients, raw speaker expressions, Firestore collection
+findings and flag rollout, admission, deadline or owner backlog diagnostics.
+Adam authorizes fresh entries for those findings without further prompts.
+Verify provenance against the frozen BasedHardware commit, bind the fork
+base, upstream SHA, exact file blobs and diagnostics or size endpoints, and
+run the checks and rejection tests. Keep the backend byte-identical. For a
+merged client file, confirm the increase came from upstream and pin the
+final merged bytes. Repair fork regressions. Never carry pins to other bytes
+or change hosted flags. Other policies and release checks still apply.

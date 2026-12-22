@@ -297,7 +297,9 @@ class IntercomManager {
       if (configuration != _configuration ||
           snapshot == null ||
           !_auth.isSessionSnapshotCurrent(snapshot) ||
-          _nativeSession == null) return;
+          _nativeSession == null) {
+        return;
+      }
       if (!_auth.isSessionSnapshotCurrent(_nativeSession!)) return;
       await intercom.updateUser(customAttributes: attributes);
     });

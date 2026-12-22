@@ -523,7 +523,7 @@ void main() {
   });
 
   test('records from different days never share a chunk; a stale restarted clock gets its own run', () async {
-    final card = _FakeRingDevice(ringInfo: _info());
+    final card = _FakeRingDevice(ringInfo: _info(writeSeq: 10));
     final local = _FakeLocalSync();
     final wal = ringWal(records: 5);
     final sync = syncWith(local, card, wal);

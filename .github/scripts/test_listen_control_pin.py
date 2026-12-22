@@ -12,7 +12,7 @@ import yaml
 
 class ListenControlPinTests(unittest.TestCase):
     def test_main_advance_after_approval_cannot_change_the_admitted_tree(self):
-        workflow = Path(__file__).resolve().parents[1] / 'workflows/gcp_backend_listen_helm.yml'
+        workflow = Path(__file__).resolve().parents[1] / 'disabled-workflows/gcp_backend_listen_helm.yml'
         steps = yaml.safe_load(workflow.read_text())['jobs']['helm-upgrade']['steps']
         checkout, guard = steps[1:3]
         self.assertTrue(checkout['with']['ref'].startswith("${{ (inputs.control_sha != '' || "))
@@ -49,7 +49,7 @@ class ListenControlPinTests(unittest.TestCase):
 
     def test_prod_dispatch_without_control_sha_checks_out_the_dispatch_commit(self):
         """SCA-9487 replay (run 49957334196): main advanced after dispatch and the job ran old steps on new scripts."""
-        workflow = Path(__file__).resolve().parents[1] / 'workflows/gcp_backend_listen_helm.yml'
+        workflow = Path(__file__).resolve().parents[1] / 'disabled-workflows/gcp_backend_listen_helm.yml'
         ref = yaml.safe_load(workflow.read_text())['jobs']['helm-upgrade']['steps'][1]['with']['ref']
         expression = re.fullmatch(r'\$\{\{ (.*) \}\}', ref).group(1)
         # GitHub's && and || return an operand, like Python's and/or; '' is falsy in both.

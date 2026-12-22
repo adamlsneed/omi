@@ -110,7 +110,10 @@ final class SubscriptionEntitlementServiceTests: XCTestCase {
       isByokActive: { false })
     let before = await service.decisionForManagedProactivity()
     XCTAssertEqual(before, .allowManagedProactivity)
-    NotificationCenter.default.post(name: .userDidSignOut, object: nil)
+    // AuthService.signOut posts on the main actor, including to Combine's synchronous subscribers.
+    await MainActor.run {
+      NotificationCenter.default.post(name: .userDidSignOut, object: nil)
+    }
     let after = await service.decisionForManagedProactivity()
     XCTAssertEqual(after, .allowManagedProactivity)
     XCTAssertEqual(fetches.value, 2)

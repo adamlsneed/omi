@@ -143,7 +143,11 @@ extension AppState {
           {
             await self.handleMeetingObservation(active: active)
           }
-          await self.reconcileCapture()
+          // Always mode uses meeting events for conversation boundaries only.
+          // Reopening the microphone here would bypass its recovery budget.
+          if mode == .onlyMeetings, self.meetingDetectorMode == mode {
+            await self.reconcileCapture()
+          }
         }
       },
       onCallChanged: { [weak self] in
@@ -153,7 +157,7 @@ extension AppState {
       },
       onChange: { [weak self] _ in
         Task { @MainActor in
-          guard let self else { return }
+          guard let self, mode == .onlyMeetings, self.meetingDetectorMode == mode else { return }
           // Capture closes immediately; the confirmed conversation owns its resume window.
           await self.reconcileCapture()
         }

@@ -105,3 +105,19 @@ def accepted_outline_speaker(root: Path, path: str, source: bytes, base: str) ->
         return snapshot
     except (KeyError, OSError, subprocess.SubprocessError):
         return {}
+
+
+def accepted_flag_findings(root: Path, base: str) -> set[str]:
+    review = december_22_snapshot(root, base).get('flag_reviews', {})
+    blobs = review.get('blobs', {})
+    if set(blobs) != {'config/feature-flags.yaml', 'config/feature-flag-registry-rulings.json',
+                      'config/feature-flag-admission-baseline.json'}:
+        return set()
+    try:
+        for path, expected in blobs.items():
+            source = (root / path).read_bytes()
+            if hashlib.sha1(b'blob ' + str(len(source)).encode() + b'\0' + source).hexdigest() != expected:
+                return set()
+    except OSError:
+        return set()
+    return set(review.get('errors', []))
