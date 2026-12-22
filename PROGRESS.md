@@ -1,14 +1,14 @@
 # Omi progress, 2026-12-22
 
 ## Done
-- Integrated BasedHardware fcfadfea0d into codex/sync-20261222 from 1137b791b8. Supersedes the unfinished December 13 candidate, preserved separately.
-- Resolved 110 conflicts. Fork audit, exact backend mirror, 49 locales, 44 pendant tests, 16 Watch worker tests, native recording checks and 155 focused Flutter tests passed.
+- Integrated BasedHardware fcfadfea0d from fork base 1137b791b8, preserving the Apple and pendant features and the exact hosted backend. Supersedes the preserved December 13 candidate.
+- All 19 Flutter failures passed on rerun. Three fresh UI performance runs passed. Swift inventory reconciled with 8,711 passes and 12 skips. Sunday delivery and exact inherited findings are automated.
 
 ## In progress
-- Full Flutter, macOS and repository verification. Recovery evidence in /Users/adam/dev/omi-artifacts/sync-20261222.
+- Final verification of codex/sync-20261222. Evidence and current deployment receipts live in /Users/adam/dev/omi-artifacts/sync-20261222/OUTCOME.md.
 
 ## Next
-- Finish the verified fork PR, publish the applicable desktop release, then install and verify Omi Dev, iPhone and physical Watch separately.
+- Merge through the fork PR. Publish the desktop update and verify Omi Dev, iPhone and physical Watch separately.
 
 ## Blockers
-- Publication and device updates depend on final verification. Xcode 26.6 is absent. Using the documented Xcode 27.3 fallback.
+- Direct Watch access initially returned Bluetooth error 1035. Verify companion delivery independently. Xcode 27.3 is the documented fallback for missing 26.6.

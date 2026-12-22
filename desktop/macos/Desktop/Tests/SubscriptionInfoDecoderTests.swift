@@ -24,7 +24,7 @@ final class SubscriptionInfoDecoderTests: XCTestCase {
         }
       }
       """
-    let info = try JSONDecoder().decode(UserSubscriptionInfo.self, from: json.data(using: .utf8)!)
+    let info = try JSONDecoder().decode(UserSubscriptionInfo.self, from: Data(json.utf8))
     XCTAssertEqual(info.plan, .basic)
     XCTAssertEqual(info.status, .active)
     XCTAssertNil(info.deprecated)
@@ -49,7 +49,7 @@ final class SubscriptionInfoDecoderTests: XCTestCase {
         }
       }
       """
-    let info = try JSONDecoder().decode(UserSubscriptionInfo.self, from: json.data(using: .utf8)!)
+    let info = try JSONDecoder().decode(UserSubscriptionInfo.self, from: Data(json.utf8))
     XCTAssertEqual(info.plan, .operator)
     XCTAssertEqual(info.status, .active)
     XCTAssertNil(info.deprecated)
@@ -77,7 +77,7 @@ final class SubscriptionInfoDecoderTests: XCTestCase {
         "deprecation_message": "Your Unlimited plan is being retired. Try the Operator plan."
       }
       """
-    let info = try JSONDecoder().decode(UserSubscriptionInfo.self, from: json.data(using: .utf8)!)
+    let info = try JSONDecoder().decode(UserSubscriptionInfo.self, from: Data(json.utf8))
     XCTAssertEqual(info.plan, .unlimited)
     XCTAssertEqual(info.deprecated, true)
     XCTAssertEqual(
@@ -103,7 +103,7 @@ final class SubscriptionInfoDecoderTests: XCTestCase {
         "deprecated": false
       }
       """
-    let info = try JSONDecoder().decode(UserSubscriptionInfo.self, from: json.data(using: .utf8)!)
+    let info = try JSONDecoder().decode(UserSubscriptionInfo.self, from: Data(json.utf8))
     XCTAssertEqual(info.deprecated, false)
     XCTAssertNil(info.deprecationMessage)
   }
@@ -126,7 +126,7 @@ final class SubscriptionInfoDecoderTests: XCTestCase {
         }
       }
       """
-    let info = try JSONDecoder().decode(UserSubscriptionInfo.self, from: json.data(using: .utf8)!)
+    let info = try JSONDecoder().decode(UserSubscriptionInfo.self, from: Data(json.utf8))
     XCTAssertEqual(info.plan, .architect)
     XCTAssertTrue(info.cancelAtPeriodEnd)
     XCTAssertNil(info.deprecated)
@@ -150,7 +150,7 @@ final class SubscriptionInfoDecoderTests: XCTestCase {
         }
       }
       """
-    let info = try JSONDecoder().decode(UserSubscriptionInfo.self, from: json.data(using: .utf8)!)
+    let info = try JSONDecoder().decode(UserSubscriptionInfo.self, from: Data(json.utf8))
     XCTAssertEqual(info.plan, .pro)
   }
 
@@ -172,7 +172,7 @@ final class SubscriptionInfoDecoderTests: XCTestCase {
         }
       }
       """
-    let info = try JSONDecoder().decode(UserSubscriptionInfo.self, from: json.data(using: .utf8)!)
+    let info = try JSONDecoder().decode(UserSubscriptionInfo.self, from: Data(json.utf8))
     XCTAssertEqual(info.plan, .unknown("future_plan"))
     XCTAssertEqual(info.status, .unknown)
   }

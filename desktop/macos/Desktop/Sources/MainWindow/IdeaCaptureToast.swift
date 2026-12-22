@@ -172,24 +172,24 @@ private struct ToastView: View {
 
   var body: some View {
     ZStack {
-      RoundedRectangle(cornerRadius: 14, style: .continuous)
+      RoundedRectangle(cornerRadius: OmiChrome.chipRadius, style: .continuous)
         .fill(Color.black.opacity(0.86))
         .overlay(
-          RoundedRectangle(cornerRadius: 14, style: .continuous)
+          RoundedRectangle(cornerRadius: OmiChrome.chipRadius, style: .continuous)
             .stroke(Color.white.opacity(0.12), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
 
       HStack(spacing: 11) {
         Image(systemName: symbol)
-          .font(.system(size: 18, weight: .semibold))
+          .scaledFont(size: OmiType.heading, weight: .semibold)
           .foregroundStyle(.white)
         VStack(alignment: .leading, spacing: 2) {
           Text(title)
-            .font(.system(size: 13, weight: .semibold))
+            .scaledFont(size: OmiType.body, weight: .semibold)
             .foregroundStyle(.white)
           Text(message)
-            .font(.system(size: 12))
+            .scaledFont(size: OmiType.caption)
             .foregroundStyle(.white.opacity(0.82))
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
@@ -197,7 +197,7 @@ private struct ToastView: View {
         Spacer(minLength: 0)
         if tappable {
           Image(systemName: "chevron.right")
-            .font(.system(size: 12, weight: .semibold))
+            .scaledFont(size: OmiType.caption, weight: .semibold)
             .foregroundStyle(.white.opacity(0.5))
         }
       }
