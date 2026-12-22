@@ -37,6 +37,8 @@ class MobileRetirementTest(unittest.TestCase):
             env['MG_' + name + '_SCOPE_READY'] = 'true'
             env['MG_' + name + '_SELECTED'] = 'true'
             env['MG_' + name + '_RESULT'] = 'success'
+        for lane in ('GENERATED', 'DART', 'JOURNEYS', 'IOS'):
+            env['MG_SCOPE_RUN_' + lane] = 'true'
         if missing:
             env[missing] = 'skipped'
         return subprocess.run(['bash', '-c', self.script], env=env, capture_output=True, text=True)

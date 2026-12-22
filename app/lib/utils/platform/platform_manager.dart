@@ -11,6 +11,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:omi/backend/preferences.dart';
 import 'package:omi/backend/http/api_fallback.dart';
 import 'package:omi/services/notifications/klaviyo_push_service.dart';
+import 'package:omi/services/retention_tuning.dart';
 import 'package:omi/utils/analytics/intercom.dart';
 import 'package:omi/utils/analytics/analytics_manager.dart';
 import 'package:omi/utils/debugging/crashlytics_manager.dart';
@@ -38,6 +39,7 @@ class PlatformManager {
   static Future<void> initializeServices() async {
     await initializeRequestMetadata();
     unawaited(AnalyticsManager.init());
+    RetentionTuning.start();
     unawaited(KlaviyoPushService.instance.initialize());
     // Support is optional; callers of the manager join its initialization.
     // A slow native SDK must not gate the first product frame.

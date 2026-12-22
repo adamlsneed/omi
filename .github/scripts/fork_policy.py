@@ -40,6 +40,24 @@ def mirrors_upstream(root, path):
     return original == current
 
 
+def first_rule_base(root, base, adoption, *paths):
+    """For an exact imported registry, start a new ratchet at its upstream adoption.
+
+    The fork's original base still applies to local edits, missing history and
+    subsequent integrations. Never move an existing ratchet forward.
+    """
+    try:
+        if git(root, 'rev-parse', f'{base}^{{commit}}') != '1137b791b8d2f7ccb04988d6bf7ba11faf0acfc5':
+            return base
+        if upstream_base(root) != 'fcfadfea0dfd12327ce41fe34fa7b55c88e06053':
+            return base
+        if not all(mirrors_upstream(root, path) for path in paths):
+            return base
+        return git(root, 'rev-parse', f'{adoption}^{{commit}}')
+    except (OSError, subprocess.SubprocessError):
+        return base
+
+
 def verify_backend(root, cached=False):
     base = upstream_base(root)
     if base is None:

@@ -66,10 +66,6 @@ library targets with enforced dependency edges:
 `Rewind/Core/` remains in the executable target for now — it still references main-app
 types (`TaskActionItem`, `PowerMonitor`, etc.) and needs a shared-models carve-out first.
 
-**Do not add new `.swift` files directly under `Desktop/Sources/`.** Place new
-code in a feature directory (`Onboarding/`, `MainWindow/`, `Chat/`, etc.). CI
-enforces this via `scripts/check-sources-root-layout.py`.
-
 When carving out additional leaf modules, prefer bottom-up order (models and
 storage before UI) and wire `import` + `public` on the extracted target's API.
 
@@ -82,16 +78,10 @@ It may flatten subdirectories — search both roots (`OmiSoundAssetLocator`), ne
 
 ### Swift Formatting & SwiftLint
 
-Swift formatting uses a pinned `swift-format` and SwiftLint a SHA-256-verified
-0.65.0 release, each driven by its wrapper: `./scripts/swift-format-wrapper.sh
-bootstrap`, then `lint -r $(./scripts/swift-format-wrapper.sh scope)`; and
-`./scripts/swiftlint-wrapper.sh lint`. The wrappers own their pins, scope, and
-usage. Format config lives at `Desktop/.swift-format` (2-space indent, 120-column
-limit); generated sources under `Desktop/Sources/Generated/` and test fixtures
-are excluded from both. The committed SwiftLint baseline is down-only; the
-wrapper materializes a temporary baseline rooted at the current checkout before
-linting — do not hand-edit those paths to match a specific machine. Manual
-formatting commands:
+Run `swift-format` and SwiftLint only through `./scripts/swift-format-wrapper.sh` and
+`./scripts/swiftlint-wrapper.sh`; the wrappers own pins, scope and usage. Config:
+`Desktop/.swift-format`. The SwiftLint baseline is down-only and the wrapper roots a
+temporary copy at the checkout — never hand-edit its paths. Detail and manual commands:
 [`.github/agent-docs/formatting.md`](../../.github/agent-docs/formatting.md).
 
 ### Synchronous state-machine callbacks
@@ -106,37 +96,14 @@ formatting commands:
   effect callback and an observer/snapshot callback, assert callback depth stays
   one, and assert the resulting event order.
 
-### Collection safety
+### Collection safety and Swift test quality
 
-- Never use `Dictionary(uniqueKeysWithValues:)` for API responses, decoded
-  persistence, runtime projections, or any other data whose key uniqueness is
-  not enforced by the Swift type system. A duplicate key traps and terminates
-  the process.
 - Use `Dictionary(lastWriteWins:)` from `OmiSupport` when the newest record in
-  input order is authoritative. Use another explicit non-trapping merge policy
-  when the domain requires different semantics.
-- A raw trapping initializer is allowed only for a statically proven uniqueness
-  contract, with a local reason:
-  `// omi-collection-safety: static-unique-keys -- <why the type guarantees uniqueness>`.
-  Runtime validation, backend expectations, and “should be unique” are not
-  static contracts.
-- Run `python3 scripts/check_desktop_test_quality.py` after changing Swift
-  collection construction.
-
-### Swift test quality
-
-- Behavior fixes require tests that call the production API and assert outcomes.
-  Reading a production `.swift` file and asserting that it contains a function
-  name or implementation string is not behavioral coverage. Source inspection is
-  reserved for narrow forbidden-pattern or static wiring tripwires that
-  supplement — never replace — behavioral coverage, each with a local reason:
-  `// omi-test-quality: source-inspection -- static contract: <what cannot be expressed behaviorally>`.
-- Do not add wall-clock sleeps to unit tests. Inject a `Clock`/sleeper, drive a
-  callback/continuation, or await a deterministic state signal. An unavoidable
-  real-scheduler integration wait needs
-  `// omi-test-quality: wall-clock-wait -- <why injection cannot test this boundary>`.
-- `python3 scripts/check_desktop_test_quality.py` ratchets both categories.
-  Shared fixtures and the ratchet: [test isolation guide](../../.github/agent-docs/desktop-test-isolation.md).
+  input order is authoritative; otherwise pick another explicit non-trapping
+  merge policy the domain requires.
+- `scripts/check_desktop_test_quality.py` enforces trapping initializers,
+  production-source inspection and wall-clock waits, and prints each escape
+  template. Shared fixtures and the ratchet: [test isolation guide](../../.github/agent-docs/desktop-test-isolation.md).
 
 ## Key Architecture Notes
 
@@ -161,13 +128,6 @@ formatting commands:
 ### On-device tool surface
 - Contacts/Messages/AppleScript actuation goes through kernel policy, never improvised shell; `desktop.messaging.read` is sensitive like `send` (a thread exposes the other party); `desktop.automation.act` never resolves without a dispatch or scoped grant; untrusted values reach `osascript` as `argv` only. `OMI_MESSAGES_DB` overrides the Messages store for tests. See `desktop/macos/docs/device-tool-surface.md`.
 
-### Storage model
-- **Firestore** (`based-hardware`): user data, conversations, action items. **Redis**: caching. **Typesense**: search.
-- `users/{uid}/conversations` - Has `source` field (omi, desktop, phone, etc.)
-- `users/{uid}/action_items` - Tasks (no platform tracking)
-- `users/{uid}/fcm_tokens` - Token ID prefix = platform (ios_, android_, macos_)
-- `users/{uid}/memories` - Extracted memories
-
 ### Screen activity sync rollout
 
 - `screen_activity_lossless_sync` enables durable per-row delivery, five-minute `(app, window)` compaction, and bounded embedding recovery. Production-family bundles wait for that PostHog flag; non-production dogfoods it (`OMI_FORCE_LOSSLESS_SCREEN_SYNC=0` off).
@@ -184,16 +144,11 @@ User-managed MCP servers (~/.omi/mcp.json, incl. native OAuth) and skills
 (`~/.omi/skills/<slug>/SKILL.md`), fully local and fail-open. Contract and
 runtime wiring: [`.github/agent-docs/desktop-user-extensions.md`](../../.github/agent-docs/desktop-user-extensions.md).
 
-### Known Limitations
-- Firestore has no collection group indexes for `source`; counting users by platform is a full scan
-- Apple Sign-In: Only one Services ID per Firebase project
-
 ## Development Workflow
 
 ### Building & Running
 - **No Xcode project** — this is a Swift Package Manager project
 - **Build command**: `xcrun swift build -c debug --package-path Desktop` (the `xcrun` prefix is required to match the SDK version)
-- `run.sh` prepends the native Homebrew prefix (`/opt/homebrew/bin` on Apple Silicon or `/usr/local/bin` on Intel), because agent and launchd shells may not inherit Homebrew's PATH — this keeps `pkg-config` and other build tools discoverable without a machine-wide shell profile change.
 - **Full dev run**: `./run.sh` — builds Swift app, starts Python backend, starts Cloudflare tunnel, launches app
 - Fast-lane behavior (incremental patch/re-sign/relaunch, when it falls back to a
   full bundle, the focused `dev-feedback.py` loop, suite worker isolation, and
@@ -267,7 +222,6 @@ Fast path (skips web login and sidebar click-through):
 3. **Package boundary:** use `./run.sh --full` only for the first launch, resource/entitlement/package/runtime input changes, or when `--fast-only` reports an expected fingerprint mismatch.
 4. **QA, commit, and PR readiness:** run `./scripts/omi-macos-dev doctor`, exercise the real user-facing path, then run the appropriate full component/PR contract.
 
-`omi-macos-dev` defaults to bounded JSON summaries so an agent can safely inspect a busy machine. Pass `--verbose` to the specific command for path-level records (for example, `clean plan --verbose`); cleanup always requires the exact current plan hash. The normal 14-day retention window can be deliberately bypassed with `--older-than 0` only when the operator has explicitly approved immediate cleanup.
 
 Never ask a user to test an unexercised path. A fast named-bundle launch plus a semantic bridge assertion is valid inner-loop evidence; a clean full bundle is release/QA evidence.
 
@@ -285,17 +239,11 @@ Never ask a user to test an unexercised path. A fast named-bundle launch plus a 
 - Raising the deployment floor or dropping a fallback is a product decision — never do it as a side effect of another change.
 
 ### Open-Source Merge Hygiene
-- Before starting and before committing, `git fetch origin && git rebase origin/main` (or merge) — other contributors land changes continuously; never review your diff against a stale base.
-- Keep diffs surgical: touch only lines your change needs. No drive-by reformatting, renames, or import reshuffles in files others may have in-flight PRs against.
-- After rebasing onto new upstream work, re-run the test suites for every file you touched **and** every file the rebase brought in that overlaps your change; a clean build alone is not revision.
-- If your change modifies shared surfaces (Theme tokens, `SettingsSection`, bridge actions, INV-* contract files), grep for all usages — including tests and e2e flows — and update them in the same commit so concurrent contributors inherit a consistent tree.
+- Rebase on `origin/main` before starting and before committing, and re-run the tests for every touched file after a rebase; keep diffs surgical (no drive-by reformatting, renames or import reshuffles).
+- When you change a shared surface (Theme tokens, `SettingsSection`, bridge actions, INV-* contract files), update every usage, tests and e2e flows included, in the same commit.
 
 ### Agent Logic Harness
-When touching desktop agent runtime, floating agent pills, realtime hub, PTT, or `pi-mono-extension`, run the focused harness before broader checks:
-```bash
-cd desktop/macos && ./scripts/agent-logic-harness.sh
-```
-It is self-driving for agents: it runs the risky Swift lifecycle/state tests, focused agent runtime tests, exact `pi-mono-extension` package tests, and prints per-step runtime. Use `--swift-only`, `--node-only`, or `--skip-install` only when narrowing a failure.
+When touching desktop agent runtime, floating agent pills, realtime hub, PTT, or `pi-mono-extension`, run `./scripts/agent-logic-harness.sh` (from `desktop/macos`) before broader checks; `--swift-only`, `--node-only`, `--skip-install` only to narrow a failure.
 
 ### Chat Continuity Write-Path (INV-6)
 
@@ -317,15 +265,5 @@ After completing a desktop task with user-visible impact, add one fragment file 
 
 ## User Task Completion Reporting
 
-When completing a task that was triggered by an app user request (bug report, feature request, support inquiry, etc.) and you have the user's email address, **send them an email about the results** using the `omi-email` skill:
-
-```bash
-node ../omi-analytics/scripts/send-email.js \
-  --to "<user-email>" \
-  --subject "<brief result summary>" \
-  --body "<what was done, what they should expect, any next steps>"
-```
-
-- Write as Matt (first person "I", not "we") — the user already has an ongoing email thread with us, so treat this as a casual continuation of that conversation, not a fresh introduction
-- Be concise and direct — they know the context, just share what was done and any next steps (e.g. "update the app")
-- Only send when there are meaningful results to share (don't email for internal-only changes)
+When a task came from an app user's request and you have their email, follow
+[`docs/user-task-reporting.md`](docs/user-task-reporting.md).

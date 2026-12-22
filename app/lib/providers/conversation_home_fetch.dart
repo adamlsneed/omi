@@ -82,7 +82,6 @@ extension _ConversationHomeFetch on ConversationProvider {
           !showStarredOnly &&
           !showDiscardedConversations &&
           selectedStartDate == null &&
-          !showShortConversations &&
           !isSelectionModeActive
       ? acknowledgeLoadedHomeMembers(heldHomeEpisodes?.call() ?? const {}, conversations)
       : const {};

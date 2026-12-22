@@ -112,3 +112,12 @@ blob and expression), the 17 upstream Firestore budget findings
 oversized files at their final merged bytes (added to `december_8_line_count`).
 The outline speaker acceptance follows its pinned base, bytes and ancestry, so fix
 commits, the PR's synthetic merge and the main push qualify while later syncs do not.
+
+The December 22 integration uses fork base 1137b791b8 and BasedHardware
+fcfadfea0d. Adam approved only the enumerated file growth, the simulator
+speaker expression and three export collection expressions in the
+`december_22_sync` inventory. The two new client files were split to meet
+the normal limit. New Firestore retention and PostHog keep-list rules use
+their upstream adoption parents for exact imported registries. The flag
+admission baseline uses its original upstream seed. Local edits and later
+integrations retain normal comparisons.

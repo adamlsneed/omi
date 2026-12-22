@@ -813,7 +813,17 @@ def test_supersession_cannot_bypass_privacy_fence(binding):
 
 
 @pytest.mark.parametrize(
-    'source', ['live', 'donor_only', 'output_only', 'direct_deleted', 'redirect_deleted', 'soft_deleted']
+    'source',
+    [
+        'live',
+        'donor_only',
+        'output_only',
+        'direct_deleted',
+        'redirect_deleted',
+        'soft_deleted',
+        'retained',
+        'retained_sync',
+    ],
 )
 def test_privacy_disposition_requires_transactional_input_tombstone_proof(binding, source, monkeypatch):
     monkeypatch.setenv('BATCH_PIPELINE_PROJECTION_SOURCE_DELETED_ENABLED', 'false')
@@ -823,6 +833,14 @@ def test_privacy_disposition_requires_transactional_input_tombstone_proof(bindin
     user = client.collection('users').document(binding.owner_id)
     user.create({'data_protection_level': 'standard'})
     cid = chunk_identity(binding.owner_id, binding.source, binding.client_device_id, binding.is_locked, 1000)
+    if source in {'retained', 'retained_sync'}:
+        binding = replace(
+            binding,
+            native_record=source == 'retained',
+            record_origin=source == 'retained_sync',
+            target_conversation_id='capture',
+        )
+        user.collection('conversations').document('capture').create({'retained_without_transcription_at': None})
     if source == 'direct_deleted':
         user.collection('deleted_conversations').document(cid).create({'deleted': True})
     elif source == 'redirect_deleted':
@@ -865,6 +883,11 @@ def test_privacy_disposition_requires_transactional_input_tombstone_proof(bindin
     session = store.session('segment', binding, 10000, policy=ProjectionPolicy())
     transaction = client.transaction()
     before = deepcopy(client.rows)
+    if source in {'retained', 'retained_sync'}:
+        with pytest.raises(projection.ProjectionBlocked, match='retained without transcription'):
+            session.prepare(transaction)
+        assert client.rows == before
+        return
     if source == 'output_only':
         session.prepare(transaction)
         assert client.rows == before
@@ -1508,7 +1531,7 @@ def test_full_multi_unit_completion_consumes_late_v3_finish_once(monkeypatch, ma
     assert db.rows[ledger_path]['status'] == 'completed'
     if marker_mode == 'on':
         assert db.rows[path]['v3_manual_end'] and db.rows[path]['v3_pending']
-        enqueue.assert_called_once_with(uid, manual_end_id=cid)
+        enqueue.assert_called_once_with(uid, source='manual_end', manual_end_id=cid)
     else:
         assert db.rows[path]['v3_manual_end_requested'] and 'v3_manual_end' not in db.rows[path]
         enqueue.assert_not_called()

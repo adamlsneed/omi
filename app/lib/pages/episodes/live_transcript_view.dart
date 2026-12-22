@@ -568,6 +568,8 @@ class _LiveTranscriptViewState extends State<LiveTranscriptView> {
       return;
     }
     final anchor = provider.segments.firstWhere((line) => line.id == segmentId);
+    // The line can be replaced or removed while the sheet is open, so what was tapped is read now.
+    final lineOnly = anchor.isUnplacedSpeech;
     final suggestion = provider.suggestionsBySegmentId[segmentId] ?? SpeakerLabelSuggestionEvent.empty();
     showNameSpeakerSheet(
       context,
@@ -577,15 +579,9 @@ class _LiveTranscriptViewState extends State<LiveTranscriptView> {
       suggestion: suggestion,
       defaultApplyToSpeaker: true,
       wholeRecording: true,
-      onNotAPerson: () => provider.assignSpeakerToConversation(
-          speakerId,
-          '',
-          '',
-          [
-            for (final segment in provider.segments)
-              if (segment.speakerId == speakerId) segment.id,
-          ],
-          notAPerson: true),
+      // Capture works out the rest of that voice's lines from this one.
+      onNotAPerson: () =>
+          provider.assignSpeakerToConversation(speakerId, '', '', [segmentId], notAPerson: true, lineOnly: lineOnly),
       onSpeakerAssigned: (speakerId, personId, personName, segmentIds, applyToSpeaker) async {
         final identity = provider.speakerAssignmentIdentity;
         var reported = false;
@@ -596,6 +592,7 @@ class _LiveTranscriptViewState extends State<LiveTranscriptView> {
           segmentIds,
           applyToSpeaker: applyToSpeaker,
           voice: anchor.recordingVoice,
+          tappedSegmentId: segmentId,
           onSettled: (result) {
             if (!mounted || provider.speakerAssignmentIdentity != identity) return;
             reported = true;
@@ -661,7 +658,7 @@ class _LiveTranscriptViewState extends State<LiveTranscriptView> {
 
   /// A pinned near-miss the backend asked about for this unlabeled segment, if its person is known.
   Person? _pinnedSuggestion(TranscriptSegment segment, CaptureProvider provider, List<Person> people) {
-    if (segment.isUser || segment.personId != null) return null;
+    if (segment.isUser || segment.personId != null || segment.isUnplacedSpeech) return null;
     final suggestedId = provider.suggestionsBySegmentId[segment.id]?.suggestedPersonId;
     return suggestedId == null ? null : personById(people, suggestedId);
   }
@@ -682,6 +679,7 @@ class _LiveTranscriptViewState extends State<LiveTranscriptView> {
       ids,
       applyToSpeaker: true,
       voice: segment.recordingVoice,
+      tappedSegmentId: segment.id,
       onSettled: (result) {
         if (!mounted || provider.speakerAssignmentIdentity != identity) return;
         reported = true;

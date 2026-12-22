@@ -33,6 +33,20 @@ class ApprovedSnapshotTests(unittest.TestCase):
             self.assertFalse(accepted(path, source.encode(), 'base', 'other-upstream'))
             self.assertFalse(accepted(path, source.encode(), 'base', None))
 
+    def test_december_22_acceptances_do_not_transfer(self):
+        policy = fork_sync_acceptance
+        row = policy.ACCEPTANCE['december_22_sync']
+        root = Path(__file__).resolve().parents[2]
+        path = row['speaker']['path']
+        source = subprocess.check_output(['git', 'show', row['upstream'] + ':' + path], cwd=root)
+        with patch('fork_policy.upstream_base', return_value=row['upstream']) as integrated:
+            self.assertEqual(policy.accepted_outline_speaker(root, path, source, row['base']), row['speaker'])
+            self.assertFalse(policy.accepted_outline_speaker(root, path, source + b' ', row['base']))
+            self.assertFalse(policy.december_22_snapshot(root, row['upstream']))
+            integrated.return_value = row['base']
+            self.assertFalse(policy.accepted_outline_speaker(root, path, source, row['base']))
+            self.assertFalse(policy.accepted_sync_firestore(root, row['base']))
+
     def test_speaker_acceptance_is_exact_and_still_reported(self):
         path = 'backend/utils/example.py'
         source = 'label = f"{speaker_id}"\n'
@@ -178,7 +192,7 @@ class OutlineAcceptanceTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         row = fork_sync_acceptance.ACCEPTANCE['december_8_outline_speaker']
         path = row['path']
-        raw = (root / path).read_bytes()
+        raw = subprocess.check_output(['git', 'show', row['upstream'] + ':' + path], cwd=root)
         def context(base=None, descends=True, origin='https://github.com/adamlsneed/omi.git'):
             def git(args, **kwargs):
                 command = args[1:]

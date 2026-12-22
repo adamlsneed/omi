@@ -35,39 +35,13 @@ Python's stored writes.
 
 ## Run
 
-For the pinned SCA-6042 hold-ON fixture measurement, use the [paired R7 replay adapter](R7-ADAPTER.md).
+The live Python ordinary-sync replay driver (`backend/testing/finalization_replay/`),
+`./tools/replay/test.sh`, `oracle-diag.sh`, `r7-adapter.sh`, and `make oracle-diag`
+were retired when `ordinary_sync` Go rollout work was paused. Offline observation
+comparison (`go run ./tools/replay -corpus ... -observations ... -output ...`) and
+`verify.py` remain available for imported observation bundles.
 
-From `backend-go/`, with the backend lock installed via
-`../backend/scripts/sync-python-deps.sh`, Postgres 16, Java 21 and firebase-tools 15:
-
-```sh
-../backend/.venv/bin/python -c "import tiktoken; tiktoken.encoding_for_model('text-embedding-3-large')"
-./tools/replay/test.sh
-```
-
-The test starts local emulators with the same wrappers as `make check`. It accepts
-`REPLAY_PYTHON` with an absolute path to a different backend interpreter.
-The first command primes the tokenizer dependency cache before network isolation. The
-existing Backend Go Checks workflow installs locked Python dependencies, primes the cache,
-and runs the replay test against its Postgres 16 service and Firestore emulator.
-
-### Workerd diagnostic (not the gate)
-
-The gate remains `test.sh` and its `cmd/jobd` driver. To measure the same pinned 41-case
-synthetic corpus against a draft that contains the ordinary-sync replay seam, run from the
-repo root with local Postgres 16, Java 21 and Firebase CLI available:
-
-```sh
-make oracle-diag WORKERD_REF=<full-workerd-commit-sha> \
-  ORACLE_DIAG_OUTPUT=../ordinary-sync-report.json
-```
-
-The default linked-checkout root is `/Volumes/scratch/worktrees`; set `OMI_WORKTREES`
-when the machine uses another managed Git-worktree root.
-
-This target builds the opt-in test binary from `WORKERD_REF`, runs the separate
-`ordinary_sync_diag.py` adapter, and compares its row-level observations with the same
-oracle comparator. The `-observations` input has a `corpus_sha256` digest of the exact
+The `-observations` input has a `corpus_sha256` digest of the exact
 source corpus bytes and a `cases` array containing each selected case name exactly once.
 The comparator checks both before recording any case comparisons. Invalid imports exit
 with status 2 and a value-free input-error report with the cohort gate closed and R7 invalid.
@@ -102,18 +76,6 @@ a synthetic authorization token and an emulator-backed wipe marker. The shared
 Firestore wipe path runs on both sides. The comparator reports pre-wipe findings
 under `/before_erasure`.
 
-To examine the active corpus interactively:
-
-```sh
-work=$(mktemp -d)
-go build -o "$work/jobd" ./cmd/jobd
-go build -o "$work/replay" ./tools/replay
-./scripts/with-postgres.sh ./scripts/with-firestore.sh \
-  "$work/replay" -jobd "$work/jobd" -commit "$(git rev-parse HEAD)" \
-  -corpus tools/replay/corpus/conformance-gaps.json \
-  -output "$work/report.json" -include-values
-```
-
 The tool requires a 40-character `-commit` SHA and records it beside the unexplained-
 difference count. Its JSON report has a cost-table row for each case and both paths:
 estimated LLM prompt/completion tokens, embedding input tokens, and Firestore request and
@@ -135,16 +97,9 @@ additional results, so streamed document counts are a lower bound.
 The tool exits **0** for parity, **1** for unexplained differences, and **2** for a setup,
 execution, or report error. It creates a new mode-0600 JSON file and refuses to overwrite a
 report. By default it reports paths, refusals and counts. The CLI rejects report locations inside Git worktrees.
-`-include-values` is available only for the reviewed synthetic fixtures pinned by digest.
 The CLI rejects changed or unreviewed in-repo corpora. Paths can include fixture document
 IDs even when values are omitted. Pass `-backend /absolute/path/to/omi/backend` when running
 from outside the checkout with an external corpus.
-
-The replay launches the conformance binary on an OS-assigned loopback port and reads
-the bound address from the process, avoiding a separate port probe.
-The replay driver validates both database endpoints as loopback and clears inherited
-credentials, vendor endpoints and proxy settings before launching either path. It
-cleans up both emulator projects and drops its disposable Postgres database.
 
 ## Add cases
 
@@ -186,31 +141,7 @@ contract-rule mapping are in `case-map.json`. It names every F01–F38 rule the 
 can drive and those it cannot. `corpus/held-out.json` contains four synthetic cases excluded
 from CI replay until the worker exposes the needed seams.
 
-The optional owner-corpus hook accepts 15–25 conversations (about 20) supplied by the lead,
-re-encrypted under a replay test key for unique synthetic `replay-*` UIDs. Keep
-`corpus.json` and the mode-0600 `-test-key-file` outside Git. The hook requires the exact
-first label `davids-macbook-pro-2026` in Tailscale's self DNS name, rejects CI, and
-writes reports without observations. Example after the lead supplies both files:
-
-The M5 Tailscale and CI checks are operational guards against accidental use, not a security
-boundary. A process with access to the host and files can bypass them; the hook validates each
-enhanced transcript envelope with the external replay test key before opening the oracle.
-
 CI fixture content is read and then checked against its reviewed digest before it is parsed or used.
-
-```sh
-work=$(mktemp -d)
-go build -o "$work/jobd" ./cmd/jobd
-go build -o "$work/replay" ./tools/replay
-./scripts/with-postgres.sh ./scripts/with-firestore.sh \
-  "$work/replay" -owner-corpus-dir "$OWNER_CORPUS_DIR" -test-key-file "$REPLAY_TEST_KEY" \
-  -backend "$PWD/../backend" -jobd "$work/jobd" -output "$work/owner-report.json" \
-  -commit "$(git rev-parse HEAD)"
-```
-
-The hook never loads owner material in CI; no owner corpus is checked in. Adding or
-replacing cases in the supplied external `corpus.json` needs no code change. The oracle does
-not fetch conversations or read production keys.
 
 ## Checks and current coverage
 

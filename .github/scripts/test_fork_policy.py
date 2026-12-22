@@ -3,11 +3,28 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location('fork_policy', Path(__file__).with_name('fork_policy.py'))
 
 
 class ForkPolicyTests(unittest.TestCase):
+    def test_importing_a_new_rule_requires_original_registry_and_exact_pair(self):
+        base = '1137b791b8d2f7ccb04988d6bf7ba11faf0acfc5'
+        upstream = 'fcfadfea0dfd12327ce41fe34fa7b55c88e06053'
+        seed = self.git('rev-parse', 'HEAD').strip()
+        with patch.object(self.policy, 'git', side_effect=lambda root, command, ref: ref.split('^')[0]), \
+                patch.object(self.policy, 'upstream_base', return_value=upstream) as integrated, \
+                patch.object(self.policy, 'mirrors_upstream', return_value=True) as mirror:
+            compare = self.policy.first_rule_base
+            self.assertEqual(compare(self.root, base, seed, 'registry'), seed)
+            self.assertEqual(compare(self.root, 'another', seed, 'registry'), 'another')
+            mirror.return_value = False
+            self.assertEqual(compare(self.root, base, seed, 'registry'), base)
+            mirror.return_value = True
+            integrated.return_value = 'later'
+            self.assertEqual(compare(self.root, base, seed, 'registry'), base)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
