@@ -1,0 +1,7 @@
+{
+  "version": "0.1.24",
+  "date": "2026-12-22",
+  "changes": [
+    "Fixed a duplicate microphone restart that could interrupt capture while system audio was still recording"
+  ]
+}
