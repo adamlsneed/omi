@@ -1020,7 +1020,7 @@ check_changed_backend_tests_fast() {
   (
     cd backend
     BACKEND_UNIT_TEST_FILE_LIST="$FAST_BACKEND_TESTS" PYTHON="$BACKEND_PYTHON" \
-      run_with_time_budget "$FAST_BACKEND_TEST_BUDGET_SECONDS" bash test.sh
+      run_with_time_budget "$FAST_BACKEND_TEST_BUDGET_SECONDS" bash ../scripts/fork/backend-test-env.sh bash test.sh
   ) || status=$?
   if [ "$status" -eq 124 ]; then
     echo "WARN: changed backend tests exceeded the ${FAST_BACKEND_TEST_BUDGET_SECONDS}s pre-push budget; stopped them and left them to CI."

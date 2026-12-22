@@ -21,6 +21,13 @@ static inline atomic_val_t atomic_set(atomic_t *target, atomic_val_t value)
     return prev;
 }
 
+static inline atomic_val_t atomic_xor(atomic_t *target, atomic_val_t value)
+{
+    atomic_val_t prev = *target;
+    *target ^= value;
+    return prev;
+}
+
 static inline bool atomic_cas(atomic_t *target, atomic_val_t old_value, atomic_val_t new_value)
 {
     if (*target == old_value) {

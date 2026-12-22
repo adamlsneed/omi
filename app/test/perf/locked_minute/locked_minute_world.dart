@@ -279,8 +279,18 @@ Future<LockedMinuteRun> _run(
         await world.elapse(const Duration(seconds: 1));
         if (standardBatch) {
           grants.answer(world);
+          // A grant can start the initial disk scan before the explicit ready
+          // message. Otherwise real disk latency decides how many frames fit.
           await world.settle();
+          await batch.pendingInitialization;
+          // A seal moves bytes from the journal to the index asynchronously.
+          // Settle both owners before the next virtual second samples capacity.
+          await batch.pendingInference;
+          await batch.buffer.pending;
         }
+        // The scheduler does not own background seals or their index writes.
+        await phone.testWalIoQuiescent;
+        await world.settle();
         afterSecond(second + 1);
       }
     }

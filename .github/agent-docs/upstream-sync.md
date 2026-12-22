@@ -134,7 +134,8 @@ tarball, checksum-verified); `cmake` (symlink the NCS toolchain's
 (official tarball; `checkout-currency-format` depends on it, and it brings npm 10);
 `clang-format` 18.1.8 (`pip install clang-format==18.1.8` in a scratch venv;
 Homebrew's newer one flags upstream firmware files); `backend/.venv/bin` for
-PyYAML. Unset agent-detection variables for the push (Claude Code: `AI_AGENT`,
+PyYAML. Expose GNU date as `date` in the task PATH for the production boundary
+fixtures that call `date -u -d` (Homebrew coreutils). Unset agent-detection variables for the push (Claude Code: `AI_AGENT`,
 `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`): Next.js 16 halts its dev server under them.
 `run-swift-ci.sh` pins an Xcode that may not be installed; then run
 `xcrun swift build` and `xcrun swift test` in `desktop/macos/Desktop` with the

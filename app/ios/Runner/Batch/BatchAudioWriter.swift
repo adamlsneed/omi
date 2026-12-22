@@ -80,7 +80,7 @@ final class OmiBatchAudioWriter: BaseBatchAudioWriter {
               ["opus", "opus_fs320"].contains(config.codec), config.sampleRate == 16000 else { return false }
         sttSnapshot = defaults.string(forKey: "flutter.customSttConfig")
         if let raw = sttSnapshot, !raw.isEmpty {
-            guard let stt = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+            guard let stt = try? decodeJSON(Data(raw.utf8)) as? [String: Any],
                   stt["provider"] as? String == "omi" else { return false }
         }
         guard permitsPark(uid) else { return false }
@@ -256,6 +256,7 @@ final class OmiBatchAudioWriter: BaseBatchAudioWriter {
                 let owner = ["uid": upload["uid"], "recordingSessionId": upload["recordingSessionId"]]
                 let file = URL(fileURLWithPath: config.dir).appendingPathComponent(name).deletingPathExtension()
                 do {
+                    // omi-perf-allow: swift-sync-json-on-main -- writeFrames runs on the batch writer queue and must commit ownership before audio.
                     try SafeJSON.data(withJSONObject: owner).write(to: file.appendingPathExtension("park.json"), options: .atomic)
                 } catch { return false }
             }
@@ -285,6 +286,7 @@ final class OmiBatchAudioWriter: BaseBatchAudioWriter {
 
     override func onOpenedLocked(_ partURL: URL) {
         if let upload {
+            // omi-perf-allow: swift-sync-json-on-main -- The batch writer queue records location when opening the file.
             if let location = upload["geolocation"], let data = try? SafeJSON.data(withJSONObject: location) {
                 persistRecordingGeolocationSidecar(rawGeolocation: String(data: data, encoding: .utf8),
                                                    audioURL: partURL.deletingPathExtension())

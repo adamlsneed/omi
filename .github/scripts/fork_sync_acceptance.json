@@ -1300,6 +1300,29 @@
         "owner backlog exception expired 2026-12-21: CONVERSATION_HEADROOM_WRITES: owner=goal: pipeline had 28 unramped flags at merge-base (cap 2); ramp or retire before adding",
         "owner backlog exception expired 2026-12-21: batch_parakeet_phrase_boost: owner=goal: pipeline had 28 unramped flags at merge-base (cap 2); ramp or retire before adding"
       ]
+    },
+    "test_fidelity": {
+      "blobs": {
+        "backend/scripts/check_test_fidelity_diff.py": "fdaaefbcb2779fc6a050f00804ab4fce2be86f08",
+        "backend/tests/unit/test_app_catalog_visibility.py": "404c09e4baaf5b86a8e5de5859da42727e7dbd02",
+        "backend/tests/unit/test_conversations_v3_unopened.py": "42bb4027343f3221f534eeeaa39d3e381c92f232",
+        "backend/tests/unit/test_conversations_v3_wake_attribution.py": "bb2686d847425cdf0740f5192b4eb6df2f9ee4bc",
+        "backend/tests/unit/test_live_upload_external_replay_tail.py": "f270da375fac3108bedb108de60144cc93d7f0f5",
+        "backend/tests/unit/test_payment_superwall_marker.py": "caa23e81f96709a18bb15db61859b53f92448c05",
+        "backend/tests/unit/test_shopify_prepaid_grants.py": "17559c2041b81c93191106331029c16becebb828",
+        "backend/tests/unit/test_superwall_first_report.py": "67876562552cba4a3b5534f22c8f388e525de4b8",
+        "backend/tests/unit/test_superwall_revenue.py": "b94627b2ab7f5072636e8667e7ac03f2c06f0b34"
+      },
+      "errors": [
+        "backend/tests/unit/test_app_catalog_visibility.py:118: 18 patches in a new test file (limit 15)",
+        "backend/tests/unit/test_conversations_v3_unopened.py:379: 17 patches in a new test file (limit 15)",
+        "backend/tests/unit/test_conversations_v3_wake_attribution.py:215: exercise behavior instead of reading Python source",
+        "backend/tests/unit/test_live_upload_external_replay_tail.py:281: 25 patches in a new test file (limit 15)",
+        "backend/tests/unit/test_payment_superwall_marker.py:209: 22 patches in a new test file (limit 15)",
+        "backend/tests/unit/test_shopify_prepaid_grants.py:639: 16 patches in a new test file (limit 15)",
+        "backend/tests/unit/test_superwall_first_report.py:268: 20 patches in a new test file (limit 15)",
+        "backend/tests/unit/test_superwall_revenue.py:714: 16 patches in a new test file (limit 15)"
+      ]
     }
   }
 }

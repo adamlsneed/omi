@@ -188,7 +188,7 @@ class CheckPostHogConfig(unittest.TestCase):
                   patch.object(check, 'base_doc', side_effect=[doc, {'events': []}]),
                   patch.object(check, 'inherited_active_coverage', return_value={'Legacy'}),
                   contextlib.redirect_stdout(io.StringIO())):
-                found = check.run(path, 'base', TODAY, enforce=False)
+                found = check.run(path, 'base', TODAY)
         self.assertEqual(found, [f'New Event: active typed event needs an events row in {check.SOURCE}'])
 
     def test_kept_event_without_reader(self):

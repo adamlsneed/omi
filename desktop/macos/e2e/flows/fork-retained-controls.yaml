@@ -4,7 +4,7 @@ tier: manual
 description: Retained fork settings, privacy predicates and task promotion ownership
 app: non-prod
 covers:
-  - desktop/macos/Desktop/Sources/DockIconVisibilitySettings.swift
+  - desktop/macos/Desktop/Sources/MainWindow/Pages/Settings/DockIconVisibilitySettings.swift
   - desktop/macos/Desktop/Sources/HardSecretDetector.swift
   - desktop/macos/Desktop/Sources/Rewind/Core/RewindPrivacyFilter.swift
   - desktop/macos/Desktop/Sources/ProactiveAssistants/Assistants/TaskExtraction/TaskPromotionService.swift

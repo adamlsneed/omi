@@ -446,13 +446,13 @@ class RewindSettings: ObservableObject {
   /// When true, skip Rewind persistence for browser private/incognito windows.
   @Published var suppressPrivateBrowsing: Bool {
     didSet {
-      defaults.set(suppressPrivateBrowsing, forKey: "rewindSuppressPrivateBrowsing")
+      defaults.set(suppressPrivateBrowsing, forKey: .rewindSuppressPrivateBrowsing)
     }
   }
 
   @Published var excludedWindowPatterns: Set<String> {
     didSet {
-      defaults.set(Array(excludedWindowPatterns), forKey: "rewindExcludedWindowPatterns")
+      defaults.set(Array(excludedWindowPatterns), forKey: DefaultsKey.rewindExcludedWindowPatterns.rawValue)
     }
   }
 
@@ -469,8 +469,9 @@ class RewindSettings: ObservableObject {
     self.retentionDays = defaults.object(forKey: "rewindRetentionDays") as? Int ?? 7
     self.captureInterval = defaults.object(forKey: "rewindCaptureInterval") as? Double ?? 3.0
     self.removedDefaults = Set(defaults.array(forKey: "rewindRemovedDefaultApps") as? [String] ?? [])
-    self.suppressPrivateBrowsing = defaults.object(forKey: "rewindSuppressPrivateBrowsing") as? Bool ?? true
-    self.excludedWindowPatterns = Set(defaults.array(forKey: "rewindExcludedWindowPatterns") as? [String] ?? [])
+    self.suppressPrivateBrowsing = defaults.object(forKey: .rewindSuppressPrivateBrowsing) as? Bool ?? true
+    self.excludedWindowPatterns = Set(
+      defaults.array(forKey: DefaultsKey.rewindExcludedWindowPatterns.rawValue) as? [String] ?? [])
 
     // Load excluded apps, merging in any new defaults
     if let savedApps = defaults.array(forKey: "rewindExcludedApps") as? [String] {

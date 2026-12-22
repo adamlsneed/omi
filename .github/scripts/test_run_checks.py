@@ -386,7 +386,17 @@ class ManifestContractTests(unittest.TestCase):
         nothing collects this directory; a test that never runs proves nothing.
         """
         missing = unregistered_ci_script_tests(load_manifest(MANIFEST_PATH), REPO_ROOT)
-        self.assertEqual(missing, [], f"register these in .github/checks-manifest.yaml: {missing}")
+        # The fork retires the Android-only jobs. Keep the exact inventory so an
+        # unrelated orphan, or an accidentally reactivated job, fails this check.
+        retired = {
+            ".github/scripts/test_android_gradle_heap.py",
+            ".github/scripts/test_android_gradle_repository_retry.py",
+            ".github/scripts/test_android_maven_mirror.py",
+            ".github/scripts/test_install_android_ndk.py",
+            ".github/scripts/test_install_gradle_wrapper_distribution.py",
+            ".github/scripts/test_kotlin_plugin_mirror.py",
+        }
+        self.assertEqual(set(missing), retired)
 
     def test_unregistered_ci_script_test_is_reported(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -2249,7 +2259,7 @@ class TierTests(unittest.TestCase):
 
     # Whole-repo scans must never enter the fast tier, whatever their timing says.
     WHOLE_REPO_SCANS = (
-        "backend-runtime-image-source-closure",
+        "backend-logging-entrypoints",
         "backend-runtime-image-third-party-closure",
         "firestore-collection-budget",
         "backend-async-blockers",
@@ -2287,6 +2297,8 @@ class TierTests(unittest.TestCase):
 
     def test_whole_repo_scans_stay_in_the_ci_tier(self) -> None:
         by_id = {check.id: check for check in load_manifest(MANIFEST_PATH).checks}
+        # The fork does not build backend images. It checks archived entrypoints instead.
+        self.assertNotIn("backend-runtime-image-source-closure", by_id)
         for check_id in self.WHOLE_REPO_SCANS:
             self.assertIn(check_id, by_id, f"{check_id} was renamed; update this guard")
             self.assertEqual(by_id[check_id].local, "ci", check_id)

@@ -1775,6 +1775,7 @@ enum OmiBluetoothLaunchDiagnostics {
     let defaults = UserDefaults.standard
     let count = defaults.integer(forKey: buttonTapsBeforeFlutterKey)
     guard count < 50 else { return }
+    // omi-perf-allow: swift-userdefaults-write-on-main -- One capped counter must survive process suspension before Dart can report the missed tap.
     try? SafeDefaults.store(.int(count + 1), forKey: buttonTapsBeforeFlutterKey, in: defaults)
     if count == 0 { log("button_tap_dropped_before_flutter") }
   }

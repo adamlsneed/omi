@@ -158,8 +158,10 @@ struct OmiSavedReconnectIntent {
     mutating func clearAll() -> Set<String> {
         let cleared = saved
         saved.removeAll()
+        // omi-perf-allow: swift-userdefaults-write-on-main -- Disarm saved reconnects before releasing transport, even if the process exits immediately.
         try? SafeDefaults.store(.array([]), forKey: Self.savedKey, in: defaults)
         blocked.removeAll()
+        // omi-perf-allow: swift-userdefaults-write-on-main -- Clear the block list only after the saved targets are durably disarmed.
         try? SafeDefaults.store(.array([]), forKey: Self.blockedKey, in: defaults)
         return cleared
     }

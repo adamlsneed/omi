@@ -305,6 +305,7 @@ struct OmiPendingVoiceQuestion {
     /// The file Dart reads, or nil when no audio arrived.
     func encoded() -> Data? {
         guard !frames.isEmpty else { return nil }
+        // omi-perf-allow: swift-sync-json-on-main -- At most 2000 frames, saved before handing the headless pending question back to Flutter.
         return try? SafeJSON.data(withJSONObject: [
             "version": 1,
             "peripheral_uuid": peripheralUuid,

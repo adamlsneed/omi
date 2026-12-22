@@ -1,3 +1,5 @@
+// Reads resident and recent WAL rows for the active accounts and pages older
+// recordings directly from SQLite so the UI need not load the entire history.
 part of 'wal_sqlite_store.dart';
 
 extension WalSqliteQueries on WalSqliteStore {

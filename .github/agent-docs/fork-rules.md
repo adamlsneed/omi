@@ -120,7 +120,11 @@ expression, three export collection expressions and 85 flag review diagnostics i
 the normal limit. New Firestore retention and PostHog keep-list rules use
 their upstream adoption parents for exact imported registries. The flag
 admission baseline uses its original upstream seed. Local edits and later
-integrations retain normal comparisons.
+integrations retain normal comparisons. The new storage and backend test
+checks compare from the first upstream main merges that introduced them.
+The eight remaining test diagnostics reproduce on the upstream checkout.
+Report them only for this exact mirror, checker, test blobs and diagnostics.
+The original checker runs unchanged.
 
 ## Standing sync approval from December 22, 2026
 

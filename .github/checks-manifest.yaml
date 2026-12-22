@@ -1572,8 +1572,8 @@ checks:
     lanes: ["local", "ci"]
     reason: "The October 2026 sync introduced a logging guard requiring archived fork workflows; snapshot validation must still reject logging regressions and missing declarations."
   - id: backend-test-fidelity
-    command: ["python3", "backend/scripts/check_test_fidelity_diff.py", "--base", "{base}"]
-    triggers: ["backend/tests/**/*.py", "backend/scripts/check_test_fidelity_diff.py"]
+    command: ["python3", ".github/scripts/fork_test_fidelity.py", "--base", "{base}"]
+    triggers: ["backend/tests/**/*.py", "backend/scripts/check_test_fidelity_diff.py", ".github/scripts/fork_test_fidelity.py", ".github/scripts/fork_sync_acceptance.*"]
     lanes: ["local", "ci"]
     reason: "#26824 checked a metric by reading Python source. Exercise behavior in new tests and limit patching."
   - id: backend-module-isolation

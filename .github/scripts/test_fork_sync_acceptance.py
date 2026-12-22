@@ -67,6 +67,26 @@ class ApprovedSnapshotTests(unittest.TestCase):
                 self.assertFalse(policy.accepted_flag_findings(root, row['base']))
                 path.write_bytes(source)
 
+    def test_fidelity_findings_require_matching_checker_tests_and_diagnostics(self):
+        policy = fork_sync_acceptance
+        row = policy.ACCEPTANCE['december_22_sync']
+        root = Path(__file__).resolve().parents[2]
+        review = row['test_fidelity']
+        inputs = set(review['blobs'])
+        with patch.object(policy, 'december_22_snapshot', return_value=row):
+            with tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp)
+                for name in inputs:
+                    (folder / name).parent.mkdir(parents=True, exist_ok=True)
+                    (folder / name).write_bytes(subprocess.check_output(['git', 'show', row['upstream'] + ':' + name], cwd=root))
+                def findings(paths):
+                    return policy.exact_findings(folder, row['base'], 'test_fidelity', paths)
+                self.assertEqual(findings(inputs), set(review['errors']))
+                self.assertFalse(findings(inputs | {'backend/tests/new.py'}))
+                self.assertNotIn('another diagnostic', findings(inputs))
+                (folder / 'backend/scripts/check_test_fidelity_diff.py').write_bytes(b'changed')
+                self.assertFalse(findings(inputs))
+
     def test_speaker_acceptance_is_exact_and_still_reported(self):
         path = 'backend/utils/example.py'
         source = 'label = f"{speaker_id}"\n'

@@ -463,7 +463,15 @@ def main(argv: list[str] | None = None) -> int:
     else:
         files = _git_changed_files(root, args.base, args.head)
 
-    errors = check_changes(root, files, base=args.base, registry_path=reg_path)
+    base = args.base
+    if not args.registry:
+        from fork_policy import first_rule_base
+
+        # Apply the new rule to every change since its first upstream merge.
+        base = first_rule_base(root, base, '17be355215208ab08ac1d7feb073cca528b0a3ed', REGISTRY_REL, *(
+            path for path in files if is_database_source(path) and (root / path).is_file()
+        ))
+    errors = check_changes(root, files, base=base, registry_path=reg_path)
     if errors:
         for err in errors:
             print(f"ERROR: {err}", file=sys.stderr)

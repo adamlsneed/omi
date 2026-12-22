@@ -773,6 +773,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
     ListenClientState.instance.onLifecycle(state);
+    _watchCaptureRuntime.onLifecycle(state);
 
     if (state == AppLifecycleState.resumed) {
       unawaited(_watchCaptureRuntime.tick());

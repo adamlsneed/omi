@@ -38,6 +38,7 @@ final class OmiLockedParkUploader: NSObject, URLSessionDataDelegate, @unchecked 
 
     static func receipt(status: Int, body: Data, sha256: String) -> [String: Any]? {
         guard status == 202 || status == 200,
+              // omi-perf-allow: swift-sync-json-on-main -- Upload responses are parsed on the serial URLSession delegate queue backed by io.
               let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
               json["status"] as? String != "kept_on_device", json["reason_code"] as? String != "keep_on_device",
               let job = json["job_id"] as? String, !job.isEmpty else { return nil }
@@ -121,6 +122,7 @@ final class OmiLockedParkUploader: NSObject, URLSessionDataDelegate, @unchecked 
               let receipt = Self.receipt(status: status, body: body, sha256: parts[1]),
               FileManager.default.fileExists(atPath: file.path) else { return }
         do {
+            // omi-perf-allow: swift-sync-json-on-main -- The io delegate queue writes the receipt before the next background session callback.
             try SafeJSON.data(withJSONObject: receipt).write(to: file.appendingPathExtension("uploaded.json"), options: .atomic)
         } catch {
             NSLog("[LockedPark] receipt write failed, retaining local audio")

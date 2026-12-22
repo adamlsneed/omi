@@ -102,6 +102,7 @@ class IntercomManager {
   Future<void>? _initialization;
 
   Future<void> initIntercom() {
+    if (!_isIntercomEnabled) return Future<void>.value();
     final pending = _initialization;
     if (pending != null) return pending;
     final initialization = _initializeIntercom();
@@ -145,7 +146,6 @@ class IntercomManager {
   }
 
   Future<void> _initializeIntercom() async {
-    if (!_isIntercomEnabled) return;
     _observeSession();
     await _serializeIdentity(() => intercom.initialize(
           Env.intercomAppId!,
