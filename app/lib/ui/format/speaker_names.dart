@@ -15,6 +15,8 @@ import 'package:omi/ui/format/diarization_label.dart';
 /// * the owner → "You" in the app; in exports the owner's given name when set, else "You"
 /// * a speaker assigned to a person → that person's name (the live people list first)
 /// * Omi's own speaker → "Omi"
+/// * speech the diarizer placed with no voice ([TranscriptSegment.isUnplacedSpeech]) → "Speaker",
+///   without a number: it takes no number and no place among the unnamed voices
 /// * anyone else → "Speaker N", where N counts the conversation's anonymous-or-named speakers
 ///   1, 2, 3… in order of first appearance. Never a raw diarization id, never a gap: a
 ///   conversation whose owner is `SPEAKER_00` reads "You, Speaker 1, Speaker 2", not "Speaker 2,
@@ -77,6 +79,7 @@ class SpeakerNames {
     if (segment.speakerId == omiSpeakerId) return _l10n.omiAppName;
     final assigned = person ?? (segment.personId == null ? null : _peopleById[segment.personId]);
     if (assigned != null && assigned.name.trim().isNotEmpty) return assigned.name;
+    if (segment.isUnplacedSpeech) return _l10n.unnamedSpeakerLabel;
     return anonymousName(segment.speakerId);
   }
 
@@ -119,11 +122,16 @@ class SpeakerNames {
       _ordinals.putIfAbsent(DiarizationLabel.fromRaw(speakerId), () => _ordinals.length + 1);
 
   /// Speaker id → dense 1-based number, in order of first appearance, skipping the owner's
-  /// segments and Omi.
+  /// segments, Omi and unplaced speech.
   static Map<int, int> denseOrdinals(List<TranscriptSegment> segments) {
     final ordinals = <int, int>{};
     for (final segment in segments) {
-      if (!hasSpeakerEvidence(segment) || segment.isUser || segment.speakerId == omiSpeakerId) continue;
+      if (segment.isUnplacedSpeech ||
+          !hasSpeakerEvidence(segment) ||
+          segment.isUser ||
+          segment.speakerId == omiSpeakerId) {
+        continue;
+      }
       ordinals.putIfAbsent(segment.speakerId, () => ordinals.length + 1);
     }
     return ordinals;
@@ -134,7 +142,12 @@ class SpeakerNames {
   static Map<int, int> _qualifiedLiveOrdinals(List<TranscriptSegment> segments) {
     final ranges = <int, List<(double, double)>>{};
     for (final segment in segments) {
-      if (!hasSpeakerEvidence(segment) || segment.isUser || segment.speakerId == omiSpeakerId) continue;
+      if (segment.isUnplacedSpeech ||
+          !hasSpeakerEvidence(segment) ||
+          segment.isUser ||
+          segment.speakerId == omiSpeakerId) {
+        continue;
+      }
       final start = segment.start, end = segment.end;
       if (!start.isFinite || !end.isFinite || start < 0 || end <= start) continue;
       ranges.putIfAbsent(segment.speakerId, () => []).add((start, end));
@@ -174,7 +187,7 @@ class SpeakerNames {
     final protected = <DiarizationLabel>{};
     final seconds = <DiarizationLabel, double>{};
     for (final segment in segments) {
-      if (!hasSpeakerEvidence(segment)) continue;
+      if (segment.isUnplacedSpeech || !hasSpeakerEvidence(segment)) continue;
       final key = DiarizationLabel.fromRaw(segment.speakerId);
       if (segment.isUser || segment.speakerId == omiSpeakerId || named.contains(segment.personId)) {
         protected.add(key);

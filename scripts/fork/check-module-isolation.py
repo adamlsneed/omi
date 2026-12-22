@@ -18,7 +18,7 @@ from fork_policy import git, mirrors_upstream
 from git_bash import bash_executable, bash_path
 
 TEST = 'backend/tests/unit/test_task_integrations_sanitization.py'
-UPSTREAM_BLOB = '5446017d0218cff2f4513136a06e74c822e34a3f'
+UPSTREAM_BLOB = '54695846679317ed0c66020fcd0aba6006b94b03'
 
 
 def require_preload(root):

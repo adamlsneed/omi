@@ -787,5 +787,542 @@
         "blob": "6cb098e2bccaad924b8d3182bcb4bad64033c3fa"
       }
     }
+  },
+  "december_22_sync": {
+    "base": "1137b791b8d2f7ccb04988d6bf7ba11faf0acfc5",
+    "upstream": "fcfadfea0dfd12327ce41fe34fa7b55c88e06053",
+    "approval": "Adam approved exact inherited findings for the December 22 integration only.",
+    "paths": {
+      "backend/database/action_items.py": {
+        "blob": "3a8180c3580dc63495eac2d447536529093f9e8b",
+        "base_lines": 2227,
+        "candidate_lines": 2293
+      },
+      "backend/database/batch_pipeline_projection.py": {
+        "blob": "d89d5756ca86ae839e75a7ada0c3369271a0ed5a",
+        "base_lines": 1700,
+        "candidate_lines": 1755
+      },
+      "backend/database/batch_pipeline_quarantine_recovery.py": {
+        "blob": "e3d6637e1eaf3be1e71116b2294bbafd8d6bedcf",
+        "base_lines": 1331,
+        "candidate_lines": 1547
+      },
+      "backend/database/batch_pipeline_store.py": {
+        "blob": "0b5a87f9b6e81a779d2763b9b82a7829d0cc2c3e",
+        "base_lines": 1597,
+        "candidate_lines": 1753
+      },
+      "backend/database/chat.py": {
+        "blob": "ec383e7ca5f0eecb9a3a75d21ccc92b6a7b426a9",
+        "base_lines": 1530,
+        "candidate_lines": 1612
+      },
+      "backend/database/conversation_finalization_jobs.py": {
+        "blob": "8c5e57038eed8492cea64f7c2b444b5936634af6",
+        "base_lines": 3873,
+        "candidate_lines": 4044
+      },
+      "backend/database/conversations.py": {
+        "blob": "77d179e7532e993b94f21938bd15ff59abe4cd7b",
+        "base_lines": 6616,
+        "candidate_lines": 6781
+      },
+      "backend/database/conversations_v3.py": {
+        "blob": "010a45aa417fe3607518806f0f99370ebc92fdad",
+        "base_lines": 3251,
+        "candidate_lines": 3847
+      },
+      "backend/database/redis_db.py": {
+        "blob": "2d7c33481cafebad289dce78f4c6bb86e5ad86d7",
+        "base_lines": 1755,
+        "candidate_lines": 1901
+      },
+      "backend/database/users.py": {
+        "blob": "d5baae7f367d30a741dcf83aa5ec79e98bee48fc",
+        "base_lines": 3279,
+        "candidate_lines": 3468
+      },
+      "backend/database/vector_db.py": {
+        "blob": "886e40f77c7dcf380d5a01949c98a9ce8b16e653",
+        "base_lines": 1506,
+        "candidate_lines": 1551
+      },
+      "backend/diarizer/batch_pipeline.py": {
+        "blob": "87a5e3674505e7a7c138fb0ee13a478ff2233197",
+        "base_lines": 1487,
+        "candidate_lines": 1713
+      },
+      "backend/routers/apps.py": {
+        "blob": "d09e0f95e705193cccf60910d2754bfa8365603a",
+        "base_lines": 2915,
+        "candidate_lines": 3133
+      },
+      "backend/routers/conversations.py": {
+        "blob": "a6d8c900f828d883a9151896bd53c17df7322e35",
+        "base_lines": 3715,
+        "candidate_lines": 4024
+      },
+      "backend/routers/desktop_chat.py": {
+        "blob": "1e1e3d11dbf43d75d19d42c83ea2f0c02d5b928d",
+        "base_lines": 2032,
+        "candidate_lines": 2040
+      },
+      "backend/routers/developer.py": {
+        "blob": "a5267d812e6a42754204972f474e4cee9fbc8113",
+        "base_lines": 3078,
+        "candidate_lines": 3195
+      },
+      "backend/routers/listen/conversations.py": {
+        "blob": "77c308068c2c2577882912bbcfa99137a12dbf24",
+        "base_lines": 1626,
+        "candidate_lines": 1726
+      },
+      "backend/routers/listen/receiver.py": {
+        "blob": "daf25ce8df373f03c7a4e0ece60f09bd42f7459a",
+        "base_lines": 3084,
+        "candidate_lines": 3277
+      },
+      "backend/routers/mcp.py": {
+        "blob": "8146f80b851abf71eaff539dceaa26c04e6068e2",
+        "base_lines": 1328,
+        "candidate_lines": 1504
+      },
+      "backend/routers/payment.py": {
+        "blob": "9b863708ff03ab2e916e3fcc242c25a2ec7d7d3b",
+        "base_lines": 2885,
+        "candidate_lines": 3456
+      },
+      "backend/routers/pusher.py": {
+        "blob": "9fe19c7c1e389517ba6397174438929f46d4ae9c",
+        "base_lines": 2274,
+        "candidate_lines": 2353
+      },
+      "backend/routers/users.py": {
+        "blob": "9bb24840c61d65baa1bd3ef06b1c938b323d001c",
+        "base_lines": 3069,
+        "candidate_lines": 3137
+      },
+      "backend/scripts/check_cloud_run_env_drift.py": {
+        "blob": "f162fa324a03e9bf52a485bb8d790eaed633d6fb",
+        "base_lines": 2448,
+        "candidate_lines": 2458
+      },
+      "backend/utils/apps.py": {
+        "blob": "61e941feaf78ef3231fd893ac8262abc74816ba5",
+        "base_lines": 1836,
+        "candidate_lines": 1849
+      },
+      "backend/utils/batch_pipeline/intake.py": {
+        "blob": "5a8da017ec38026fb7d8ffb9c930e61952f3648f",
+        "base_lines": 1832,
+        "candidate_lines": 2213
+      },
+      "backend/utils/batch_pipeline/live_upload.py": {
+        "blob": "dfdbd4b4e7336cca7c9fd09bccc1622296365a40",
+        "base_lines": 811,
+        "candidate_lines": 1620
+      },
+      "backend/utils/batch_pipeline/merge.py": {
+        "blob": "a3944c8ea1a964073b514b9ab55288600a2bf752",
+        "base_lines": 1410,
+        "candidate_lines": 1642
+      },
+      "backend/utils/batch_pipeline/projection.py": {
+        "blob": "386f64c792e39fc1ffc16537519796484c4faf97",
+        "base_lines": 2071,
+        "candidate_lines": 2121
+      },
+      "backend/utils/batch_pipeline/provider_stt.py": {
+        "blob": "1f4f2a70f1ac9e90ab3d29dd6451bf08110db714",
+        "base_lines": 1614,
+        "candidate_lines": 1729
+      },
+      "backend/utils/batch_pipeline/quarantine_recovery.py": {
+        "blob": "cc7c2eaad9357b9ac2d339c10ae79d1d724dfa6d",
+        "base_lines": 1170,
+        "candidate_lines": 1531
+      },
+      "backend/utils/batch_pipeline/scheduler.py": {
+        "blob": "0abf3b8453abbc4b91f878a956927d9dade3e466",
+        "base_lines": 1488,
+        "candidate_lines": 1621
+      },
+      "backend/utils/conversations/lifecycle.py": {
+        "blob": "b92929c1c3f602fbff5c19492a4bf3e6e682af1a",
+        "base_lines": 1490,
+        "candidate_lines": 1545
+      },
+      "backend/utils/conversations/process_conversation.py": {
+        "blob": "f57cdccd6c0803f41152655b7504fdc3dc782166",
+        "base_lines": 3673,
+        "candidate_lines": 3739
+      },
+      "backend/utils/conversations/speaker_resolution.py": {
+        "blob": "9b8a91d51c84297cd8d00d5b5c6f7e73b783e1e7",
+        "base_lines": 1733,
+        "candidate_lines": 1758
+      },
+      "backend/utils/conversations/v3/fast_finish.py": {
+        "blob": "e0c6edfda28449f8f07126ed35e7e95c5b09085a",
+        "base_lines": 1449,
+        "candidate_lines": 1526
+      },
+      "backend/utils/conversations/v3/planner.py": {
+        "blob": "6f50351659c9e3a12ba745c8931d98750082754e",
+        "base_lines": 1494,
+        "candidate_lines": 1609
+      },
+      "backend/utils/conversations/v3/service.py": {
+        "blob": "071069d97e1d1f5b353dce859a96afa00ec4a29d",
+        "base_lines": 2782,
+        "candidate_lines": 3343
+      },
+      "backend/utils/enrichment/outbox.py": {
+        "blob": "e036cdd888b3373f840c89ee3636f97d281ca9e8",
+        "base_lines": 1526,
+        "candidate_lines": 1564
+      },
+      "backend/utils/listen_pusher_session.py": {
+        "blob": "a8665ecb2058c229550bf54329765a0b5d8e0cd0",
+        "base_lines": 1491,
+        "candidate_lines": 1525
+      },
+      "backend/utils/mcp_server/registry.py": {
+        "blob": "e792cc03096983f7fff7ed71d15c025e3f85b301",
+        "base_lines": 1533,
+        "candidate_lines": 1538
+      },
+      "backend/utils/memory/canonical_memory_adapter.py": {
+        "blob": "19630f48ba8e0b1f054bfee2c37379a90c927a24",
+        "base_lines": 4232,
+        "candidate_lines": 4248
+      },
+      "backend/utils/memory/memory_service.py": {
+        "blob": "ee94d9973eeeffa0d31dfd416665d9baf0518466",
+        "base_lines": 4891,
+        "candidate_lines": 5069
+      },
+      "backend/utils/metrics.py": {
+        "blob": "7b746cb948367b34bdca6fe4267bb52ad1ec36e2",
+        "base_lines": 1824,
+        "candidate_lines": 1867
+      },
+      "backend/utils/other/storage.py": {
+        "blob": "91c6df37b21ab1cd80e63376dc13f45c0dd3b6c9",
+        "base_lines": 3013,
+        "candidate_lines": 3068
+      },
+      "backend/utils/retrieval/agentic.py": {
+        "blob": "658dba1e0a466667ab85f6147a69cd66ca0d18a5",
+        "base_lines": 1942,
+        "candidate_lines": 1955
+      },
+      "backend/utils/retrieval/tools/calendar_tools.py": {
+        "blob": "974012a270963e3de53d7ae124d3baf45756b4ef",
+        "base_lines": 1570,
+        "candidate_lines": 1716
+      },
+      "backend/utils/stt/streaming.py": {
+        "blob": "85ff83af6da67e366f8587c5d7e624251abd88a5",
+        "base_lines": 2661,
+        "candidate_lines": 2729
+      },
+      "backend/utils/subscription.py": {
+        "blob": "32d8f8567a989a58e618df20cbf7eeff5bc18c8c",
+        "base_lines": 1953,
+        "candidate_lines": 1954
+      },
+      "backend/utils/sync/assignment.py": {
+        "blob": "71d88b4108ad8c76b56fabd0291b1fe778930cb1",
+        "base_lines": 1727,
+        "candidate_lines": 1791
+      },
+      "backend/utils/sync/legacy_segment_core.py": {
+        "blob": "6b5a6a0d659016dc599c4f623b71ec0b1220133c",
+        "base_lines": 0,
+        "candidate_lines": 1750
+      },
+      "app/lib/backend/http/api/conversations.dart": {
+        "blob": "9d6996cfd6119e65d54c1b0a74ed5249aad25496",
+        "base_lines": 2046,
+        "candidate_lines": 2080
+      },
+      "app/lib/backend/preferences.dart": {
+        "blob": "d37500eacad33630b5ad7f5e86234df84e626ec0",
+        "base_lines": 1910,
+        "candidate_lines": 2101
+      },
+      "app/lib/pages/action_items/action_items_page.dart": {
+        "blob": "72027db8666a7423b20ffd44b19d9ff68c31b4ff",
+        "base_lines": 1507,
+        "candidate_lines": 1787
+      },
+      "app/lib/pages/chat/page.dart": {
+        "blob": "c6d9246ef57418edd85effbfb995a11d241adf7b",
+        "base_lines": 1473,
+        "candidate_lines": 1522
+      },
+      "app/lib/pages/conversation_detail/conversation_detail_provider.dart": {
+        "blob": "8bbc37f2c2ab6e048a8141223ef98042d57033d1",
+        "base_lines": 1637,
+        "candidate_lines": 1680
+      },
+      "app/lib/pages/conversation_detail/page.dart": {
+        "blob": "199f7a296d48c67ea1a159a113f22b491e77dea6",
+        "base_lines": 2231,
+        "candidate_lines": 2253
+      },
+      "app/lib/pages/paywall/trial_paywall_page.dart": {
+        "blob": "ab562fc8706848c093b6f3e55f32f138662a72ab",
+        "base_lines": 1493,
+        "candidate_lines": 1859
+      },
+      "app/lib/pages/settings/widgets/plans_sheet.dart": {
+        "blob": "012b9c9b674ecdda31347a5b085c6ad6e4fb138d",
+        "base_lines": 1575,
+        "candidate_lines": 1627
+      },
+      "app/lib/providers/action_items_provider.dart": {
+        "blob": "39da86da1bfbed950b329ce6c9e34f094af9c55b",
+        "base_lines": 1561,
+        "candidate_lines": 1690
+      },
+      "app/lib/providers/conversation_provider.dart": {
+        "blob": "96306afec0c2f73f5685433b81c87b430b432718",
+        "base_lines": 2719,
+        "candidate_lines": 2720
+      },
+      "app/lib/providers/device_provider.dart": {
+        "blob": "cd61c0a62de76d301d2d43e06b5c83c7ed20d981",
+        "base_lines": 2118,
+        "candidate_lines": 2184
+      },
+      "app/lib/providers/sync_provider.dart": {
+        "blob": "4789dacbea330de3359a9eb480039930d42c5c9d",
+        "base_lines": 1900,
+        "candidate_lines": 2037
+      },
+      "app/lib/services/capture/capture_controller.dart": {
+        "blob": "29bc4005aa10d12222129d0cab07df3f0e4dd0d8",
+        "base_lines": 5341,
+        "candidate_lines": 5366
+      },
+      "app/lib/services/devices/connectors/omi_connection.dart": {
+        "blob": "e74c145525639cf0174be8edff4e5dc1ce672113",
+        "base_lines": 1730,
+        "candidate_lines": 1805
+      },
+      "app/lib/services/wals/local_wal_sync.dart": {
+        "blob": "60add9c166d80b2a014179a18b486a6fd3f0e430",
+        "base_lines": 4821,
+        "candidate_lines": 5490
+      },
+      "app/lib/services/wals/pendant_ring_custody.dart": {
+        "blob": "f9a1a9ccdef75ec815d1eca1295a5a7fd747cda0",
+        "base_lines": 1754,
+        "candidate_lines": 1828
+      },
+      "app/lib/services/wals/ring_storage_sync.dart": {
+        "blob": "0670bbb9b8f92f01920f63ef986fca8a0a28e10b",
+        "base_lines": 1945,
+        "candidate_lines": 2348
+      },
+      "app/lib/services/wals/wal.dart": {
+        "blob": "22e964e18bf98f8b7b9b25e7d1997604cb0c36d9",
+        "base_lines": 1571,
+        "candidate_lines": 1720
+      },
+      "app/lib/utils/wal_file_manager.dart": {
+        "blob": "06554bff7aca4f9aa994cb37027d2ee31878b0cb",
+        "base_lines": 1086,
+        "candidate_lines": 1592
+      },
+      "app/lib/widgets/conversation_bottom_bar.dart": {
+        "blob": "fef86ec9c4559ec8d6a9fdc9e6cd172c316fdd3f",
+        "base_lines": 2147,
+        "candidate_lines": 2181
+      },
+      "app/lib/widgets/transcript.dart": {
+        "blob": "8f022eee81370fbc19b77daf15c6b8b9f1e5599e",
+        "base_lines": 1725,
+        "candidate_lines": 1797
+      },
+      "desktop/macos/Desktop/Sources/AppState/AppState+Transcription.swift": {
+        "blob": "d0f60d56685917df1d65d4d68c7d2d7c83357d8e",
+        "base_lines": 1765,
+        "candidate_lines": 1904
+      },
+      "desktop/macos/Desktop/Sources/AuthService.swift": {
+        "blob": "dbbca23da7907194a51ab497902544dc4a607f31",
+        "base_lines": 2861,
+        "candidate_lines": 2883
+      },
+      "desktop/macos/Desktop/Sources/DesktopDiagnosticsManager.swift": {
+        "blob": "cf83983c824afda100bcfcf6284cefabec65e56c",
+        "base_lines": 1526,
+        "candidate_lines": 1532
+      },
+      "desktop/macos/Desktop/Sources/FloatingControlBar/PushToTalkManager.swift": {
+        "blob": "132b604eccd853d7ca4a1c1428487a5da5095135",
+        "base_lines": 4304,
+        "candidate_lines": 4334
+      },
+      "desktop/macos/Desktop/Sources/FloatingControlBar/RealtimeHubSession.swift": {
+        "blob": "a3738d5b1552789b1a6559156f483a413bbc5296",
+        "base_lines": 1840,
+        "candidate_lines": 1853
+      },
+      "desktop/macos/Desktop/Sources/OmiApp.swift": {
+        "blob": "9d59b08f76862ed50bd02f17f217783112ad3036",
+        "base_lines": 1790,
+        "candidate_lines": 1791
+      },
+      "desktop/macos/Desktop/Sources/ProactiveAssistants/ProactiveAssistantsPlugin.swift": {
+        "blob": "c909688cd0fee8aa3c2ebd09758afbd82f1cc37b",
+        "base_lines": 1967,
+        "candidate_lines": 2027
+      },
+      "desktop/macos/Desktop/Sources/VoiceTurnDomain/VoiceTurnStateMachine.swift": {
+        "blob": "11d37fb4ae657f845b58facd160d5f4f7e1ea1e0",
+        "base_lines": 2472,
+        "candidate_lines": 2485
+      }
+    },
+    "speaker": {
+      "path": "backend/testing/pipeline_lab/speakers/tapsim.py",
+      "blob": "61d865ccdf66a204e0db65bfec4821cbb021ce2e",
+      "expressions": [
+        "f'new:{speaker}'"
+      ]
+    },
+    "dynamic": {
+      "backend/utils/support/dsar_export_audio.py::f'{ns}_artifacts'": {
+        "blob": "5b76a9d3bf9da47de7b2f059eb42428a4037de59"
+      },
+      "backend/utils/support/dsar_export_audio.py::f'{ns}_jobs'": {
+        "blob": "5b76a9d3bf9da47de7b2f059eb42428a4037de59"
+      },
+      "backend/utils/support/dsar_export_audio.py::f'{ns}_results'": {
+        "blob": "5b76a9d3bf9da47de7b2f059eb42428a4037de59"
+      }
+    },
+    "flag_reviews": {
+      "blobs": {
+        "config/feature-flags.yaml": "bfdc1d29fd4d24f1aee660e292903e7aee6c6ba3",
+        "config/feature-flag-registry-rulings.json": "68ed4162726cda5d1121e19a05e3200980ccc90e",
+        "config/feature-flag-admission-baseline.json": "206243f0a8189d174e6b97f2e3f558100b46d478"
+      },
+      "errors": [
+        "BATCH_PIPELINE_DISPATCH_GRANT_MAX_AGE_SECONDS: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "BATCH_PIPELINE_DISPATCH_GRANT_MAX_AGE_SECONDS: owner=goal: margin had 7 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "BATCH_PIPELINE_MISSING_TARGET_PLACEMENT_OWNERS: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "BATCH_PIPELINE_PARAKEET_PHRASE_BOOSTING_ENABLED: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "BATCH_PIPELINE_PYTHON_INTAKE_REFUSE: intent human_dark requires an individual approval_ref (event:ev-... or ruling:R-YYYYMMDD-NN / R-YYYYMMDD-NN), not a coarse card: or PR URL",
+        "BATCH_PIPELINE_PYTHON_INTAKE_REFUSE: intent review_by/expires_at 2026-12-20 is in the past; renew it or retire the flag",
+        "BATCH_PIPELINE_PYTHON_INTAKE_REFUSE: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "BATCH_PIPELINE_PYTHON_INTAKE_REFUSE: owner=goal: pipeline had 28 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "BATCH_PIPELINE_RESIDUAL_LOOPS_WHEN_SERVING_OFF: intent human_dark requires an individual approval_ref (event:ev-... or ruling:R-YYYYMMDD-NN / R-YYYYMMDD-NN), not a coarse card: or PR URL",
+        "BATCH_PIPELINE_RESIDUAL_LOOPS_WHEN_SERVING_OFF: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "BATCH_PIPELINE_RESIDUAL_LOOPS_WHEN_SERVING_OFF: owner=goal: pipeline had 28 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "BATCH_WAL_PAIR_SAMPLE_ENABLED: intent human_dark requires an individual approval_ref (event:ev-... or ruling:R-YYYYMMDD-NN / R-YYYYMMDD-NN), not a coarse card: or PR URL",
+        "BATCH_WAL_PAIR_SAMPLE_ENABLED: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "BATCH_WAL_PAIR_SAMPLE_ENABLED: owner=goal: pipeline had 28 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "CONVERSATIONS_V3_LATE_FOLLOW_UP_PRESENCE_SKIP: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "CONVERSATIONS_V3_LATE_FOLLOW_UP_PRESENCE_SKIP: owner=goal: margin had 7 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "CONVERSATIONS_V3_WAKE_COALESCE: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "CONVERSATIONS_V3_WAKE_COALESCE: owner=goal: margin had 7 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "CONVERSATIONS_V3_WAKE_COALESCE_ON_PERCENT: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "CONVERSATIONS_V3_WAKE_COALESCE_ON_PERCENT: owner=goal: margin had 7 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "CONVERSATION_BINARY_EXTENSIONS: intent human_dark requires an individual approval_ref (event:ev-... or ruling:R-YYYYMMDD-NN / R-YYYYMMDD-NN), not a coarse card: or PR URL",
+        "CONVERSATION_BINARY_EXTENSIONS: intent review_by/expires_at 2026-12-21 is in the past; renew it or retire the flag",
+        "CONVERSATION_BINARY_EXTENSIONS: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "CONVERSATION_HEADROOM_WRITES: intent human_dark requires an individual approval_ref (event:ev-... or ruling:R-YYYYMMDD-NN / R-YYYYMMDD-NN), not a coarse card: or PR URL",
+        "CONVERSATION_HEADROOM_WRITES: intent review_by/expires_at 2026-12-21 is in the past; renew it or retire the flag",
+        "CONVERSATION_HEADROOM_WRITES: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "ENRICHMENT_STUCK_DEFER_PROGRESSIVE_BACKOFF: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "ENRICHMENT_STUCK_DEFER_PROGRESSIVE_BACKOFF: owner=goal: margin had 7 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "GO_BATCH_BACKFILL_ROUTE: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "GO_BATCH_BACKFILL_ROUTE: owner=goal: margin had 7 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "GO_BATCH_BYOK_SYNC_PERCENT: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "GO_BATCH_EXTERNAL_NATIVE_RECORD_ROUTE: intent human_dark requires an individual approval_ref (event:ev-... or ruling:R-YYYYMMDD-NN / R-YYYYMMDD-NN), not a coarse card: or PR URL",
+        "GO_BATCH_EXTERNAL_NATIVE_RECORD_ROUTE: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "GO_BATCH_EXTERNAL_NATIVE_RECORD_ROUTE: owner=goal: pipeline had 28 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "GO_BATCH_NATIVE_RECORD_DECLARED_SERVER_BATCH_ENABLED: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "GO_BATCH_NATIVE_RECORD_DECLARED_SERVER_BATCH_ENABLED: owner=goal: margin had 7 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "GO_BATCH_NATIVE_RECORD_ROUTE: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "GO_BATCH_NATIVE_RECORD_ROUTE: owner=goal: pipeline had 28 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "GO_BATCH_RECORD_WAL_ROUTE: intent human_dark requires an individual approval_ref (event:ev-... or ruling:R-YYYYMMDD-NN / R-YYYYMMDD-NN), not a coarse card: or PR URL",
+        "GO_BATCH_RECORD_WAL_ROUTE: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "GO_BATCH_RECORD_WAL_ROUTE: owner=goal: margin had 7 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "GO_BATCH_SESSION_RECEIPT_LOOKUP: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "LISTEND_DIRECT_PERCENT: owner=goal: margin had 7 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "LISTEN_CLOSE_VENDOR_STT_ON_BACKGROUND_PERCENT: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "LISTEN_CLOSE_VENDOR_STT_ON_BACKGROUND_PERCENT: owner=goal: margin had 7 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "LISTEN_PUSHD_ROUTE_MODE_SERVE_PERCENT: owner=goal: margin had 7 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "LLM_GATEWAY_BACKGROUND_SUMMARY_FLEX: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "LLM_GATEWAY_BACKGROUND_SUMMARY_FLEX: owner=margin had 3 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "OMI_HOME_LIST_TRANSCRIPT_V1_PERCENT: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "OMI_HOME_LIST_TRANSCRIPT_V1_PERCENT: owner=release has an overdue rollout; ramp or retire before adding",
+        "OMI_V3_OUTLINE_POLICY: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "OMI_V3_OUTLINE_POLICY: owner=goal: margin had 7 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "OMI_V3_UNOPENED_DELAY: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "OMI_V3_UNOPENED_DELAY: owner=margin had 3 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "PENDANT_JOURNAL_ENROLL_PERCENT: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "PENDANT_JOURNAL_ENROLL_PERCENT: owner=goal: pipeline had 28 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "PENDANT_JOURNAL_ENROLL_PERCENT: owner=release has an overdue rollout; ramp or retire before adding",
+        "PUSHER_SHARED_SECRET_REQUIRED: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "PUSHER_SHARED_SECRET_REQUIRED: owner=goal: margin had 7 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "RECORD_WAL_PACKET_DIFF_MODE: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "RECORD_WAL_PACKET_DIFF_MODE: owner=goal: pipeline had 28 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "RECORD_WAL_PACKET_DIFF_PERCENT: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "RECORD_WAL_PACKET_DIFF_PERCENT: owner=goal: pipeline had 28 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "SPEAKER_LABEL_RERUN_ENABLED: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "SPEAKER_LABEL_RERUN_OWNERS: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "SPEAKER_LABEL_RERUN_PERCENT: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "STRIPE_DUNNING_GRACE_ENABLED_SERVE_PERCENT: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "STRIPE_DUNNING_GRACE_ENABLED_SERVE_UID_SHA256S: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "SYNC_BRIDGE_CUSTODY_KEEPS_SOURCE_OWNERS: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "SYNC_RECORD_COVERAGE_RECOVERY_OWNER_KEYS: owner=goal: margin had 7 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "SYNC_RECORD_RETRY_PARTIAL_KEY: owner=goal: margin had 7 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "batch_cleanup_pace: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "batch_cleanup_pace: owner=goal: margin had 7 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "batch_parakeet_phrase_boost: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "batch_result_attach_retirement: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "batch_result_attach_retirement: owner=goal: pipeline had 28 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "config/feature-flags.yaml: 195 expired (17 added or modified), retire BATCH_PIPELINE_PYTHON_INTAKE_REFUSE, BATCH_VENDOR_ROUTING_PERCENT, BPP_CERT_MODE, CONVERSATIONS_V3_LOCKED_CLOSURE_OWNERS, CONVERSATION_BINARY_EXTENSIONS, CONVERSATION_HEADROOM_WRITES, ENRICHMENT_STUCK_DEFER_PROGRESSIVE_BACKOFF, GO_BATCH_BYOK_SYNC_PERCENT, GO_BATCH_NATIVE_RECORD_ROUTE, OMI_V3_OUTLINE_POLICY, PENDANT_JOURNAL_ENROLL_PERCENT, end_lock_priority, locked_uplink_park, onboarding-trial-paywall-after-connect, outline_context_on_demand, outline_keep_stored, speech_first_lid. Remove readers and bindings first, then remove the row with vim +'/\"key\": *\"BATCH_PIPELINE_PYTHON_INTAKE_REFUSE\"/' +d config/feature-flags.yaml and run python3 scripts/render_feature_flag_registry.py",
+        "gpu_past_held_head: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "gpu_past_held_head: owner=goal: pipeline had 28 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "held_backlog_summaries: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "mobile-batch-silence-release: new rollout needs auto_action (advance, revert or retire) at its deadline",
+        "owner backlog exception expired 2026-12-21: BATCH_PIPELINE_PARAKEET_PHRASE_BOOSTING_ENABLED: owner=goal: pipeline had 28 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "owner backlog exception expired 2026-12-21: CONVERSATION_BINARY_EXTENSIONS: owner=goal: pipeline had 28 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "owner backlog exception expired 2026-12-21: CONVERSATION_HEADROOM_WRITES: owner=goal: pipeline had 28 unramped flags at merge-base (cap 2); ramp or retire before adding",
+        "owner backlog exception expired 2026-12-21: batch_parakeet_phrase_boost: owner=goal: pipeline had 28 unramped flags at merge-base (cap 2); ramp or retire before adding"
+      ]
+    },
+    "test_fidelity": {
+      "blobs": {
+        "backend/scripts/check_test_fidelity_diff.py": "fdaaefbcb2779fc6a050f00804ab4fce2be86f08",
+        "backend/tests/unit/test_app_catalog_visibility.py": "404c09e4baaf5b86a8e5de5859da42727e7dbd02",
+        "backend/tests/unit/test_conversations_v3_unopened.py": "42bb4027343f3221f534eeeaa39d3e381c92f232",
+        "backend/tests/unit/test_conversations_v3_wake_attribution.py": "bb2686d847425cdf0740f5192b4eb6df2f9ee4bc",
+        "backend/tests/unit/test_live_upload_external_replay_tail.py": "f270da375fac3108bedb108de60144cc93d7f0f5",
+        "backend/tests/unit/test_payment_superwall_marker.py": "caa23e81f96709a18bb15db61859b53f92448c05",
+        "backend/tests/unit/test_shopify_prepaid_grants.py": "17559c2041b81c93191106331029c16becebb828",
+        "backend/tests/unit/test_superwall_first_report.py": "67876562552cba4a3b5534f22c8f388e525de4b8",
+        "backend/tests/unit/test_superwall_revenue.py": "b94627b2ab7f5072636e8667e7ac03f2c06f0b34"
+      },
+      "errors": [
+        "backend/tests/unit/test_app_catalog_visibility.py:118: 18 patches in a new test file (limit 15)",
+        "backend/tests/unit/test_conversations_v3_unopened.py:379: 17 patches in a new test file (limit 15)",
+        "backend/tests/unit/test_conversations_v3_wake_attribution.py:215: exercise behavior instead of reading Python source",
+        "backend/tests/unit/test_live_upload_external_replay_tail.py:281: 25 patches in a new test file (limit 15)",
+        "backend/tests/unit/test_payment_superwall_marker.py:209: 22 patches in a new test file (limit 15)",
+        "backend/tests/unit/test_shopify_prepaid_grants.py:639: 16 patches in a new test file (limit 15)",
+        "backend/tests/unit/test_superwall_first_report.py:268: 20 patches in a new test file (limit 15)",
+        "backend/tests/unit/test_superwall_revenue.py:714: 16 patches in a new test file (limit 15)"
+      ]
+    }
   }
 }

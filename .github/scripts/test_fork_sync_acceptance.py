@@ -33,6 +33,60 @@ class ApprovedSnapshotTests(unittest.TestCase):
             self.assertFalse(accepted(path, source.encode(), 'base', 'other-upstream'))
             self.assertFalse(accepted(path, source.encode(), 'base', None))
 
+    def test_december_22_acceptances_do_not_transfer(self):
+        policy = fork_sync_acceptance
+        row = policy.ACCEPTANCE['december_22_sync']
+        root = Path(__file__).resolve().parents[2]
+        path = row['speaker']['path']
+        source = subprocess.check_output(['git', 'show', row['upstream'] + ':' + path], cwd=root)
+        with patch('fork_policy.upstream_base', return_value=row['upstream']) as integrated:
+            self.assertEqual(policy.accepted_outline_speaker(root, path, source, row['base']), row['speaker'])
+            self.assertFalse(policy.accepted_outline_speaker(root, path, source + b' ', row['base']))
+            self.assertFalse(policy.december_22_snapshot(root, row['upstream']))
+            integrated.return_value = row['base']
+            self.assertFalse(policy.accepted_outline_speaker(root, path, source, row['base']))
+            self.assertFalse(policy.accepted_sync_firestore(root, row['base']))
+
+    def test_sync_flags_require_all_review_inputs_and_only_listed_diagnostics(self):
+        policy = fork_sync_acceptance
+        row = policy.ACCEPTANCE['december_22_sync']
+        review = row['flag_reviews']
+        with tempfile.TemporaryDirectory() as tmp, patch.object(policy, 'december_22_snapshot', return_value=row):
+            root = Path(tmp)
+            (root / 'config').mkdir()
+            for name in review['blobs']:
+                source = subprocess.check_output(['git', 'show', row['upstream'] + ':' + name])
+                (root / name).write_bytes(source)
+            findings = policy.accepted_flag_findings(root, row['base'])
+            self.assertEqual(len(findings), 85)
+            self.assertNotIn('unlisted review', findings)
+            for name in review['blobs']:
+                path = root / name
+                source = path.read_bytes()
+                path.write_bytes(source + b' ')
+                self.assertFalse(policy.accepted_flag_findings(root, row['base']))
+                path.write_bytes(source)
+
+    def test_fidelity_findings_require_matching_checker_tests_and_diagnostics(self):
+        policy = fork_sync_acceptance
+        row = policy.ACCEPTANCE['december_22_sync']
+        root = Path(__file__).resolve().parents[2]
+        review = row['test_fidelity']
+        inputs = set(review['blobs'])
+        with patch.object(policy, 'december_22_snapshot', return_value=row):
+            with tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp)
+                for name in inputs:
+                    (folder / name).parent.mkdir(parents=True, exist_ok=True)
+                    (folder / name).write_bytes(subprocess.check_output(['git', 'show', row['upstream'] + ':' + name], cwd=root))
+                def findings(paths):
+                    return policy.exact_findings(folder, row['base'], 'test_fidelity', paths)
+                self.assertEqual(findings(inputs), set(review['errors']))
+                self.assertFalse(findings(inputs | {'backend/tests/new.py'}))
+                self.assertNotIn('another diagnostic', findings(inputs))
+                (folder / 'backend/scripts/check_test_fidelity_diff.py').write_bytes(b'changed')
+                self.assertFalse(findings(inputs))
+
     def test_speaker_acceptance_is_exact_and_still_reported(self):
         path = 'backend/utils/example.py'
         source = 'label = f"{speaker_id}"\n'
@@ -178,7 +232,7 @@ class OutlineAcceptanceTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         row = fork_sync_acceptance.ACCEPTANCE['december_8_outline_speaker']
         path = row['path']
-        raw = (root / path).read_bytes()
+        raw = subprocess.check_output(['git', 'show', row['upstream'] + ':' + path], cwd=root)
         def context(base=None, descends=True, origin='https://github.com/adamlsneed/omi.git'):
             def git(args, **kwargs):
                 command = args[1:]

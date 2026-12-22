@@ -11,6 +11,10 @@ class _Env implements EnvFields {
   @override
   String? get intercomAppId => 'fixture-intercom';
   @override
+  String? get intercomIOSApiKey => 'fixture-key';
+  @override
+  String? get intercomAndroidApiKey => 'fixture-key';
+  @override
   String? get apiBaseUrl => '';
   @override
   dynamic noSuchMethod(Invocation invocation) => null;

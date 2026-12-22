@@ -47,6 +47,13 @@ def main():
         with tempfile.TemporaryDirectory(prefix='omi-deploy-contract-') as tmp:
             snapshot = Path(tmp)
             shutil.copytree(ROOT / '.github', snapshot / '.github')
+            if args.case == 'source-tests':
+                values = Path('backend/charts/backend-secrets/prod_omi_backend_secrets_values.yaml')
+                (snapshot / values).parent.mkdir(parents=True)
+                shutil.copyfile(ROOT / values, snapshot / values)
+                verifier = Path('backend/scripts/verify_k8s_secret_keys.py')
+                (snapshot / verifier).parent.mkdir(parents=True)
+                shutil.copyfile(ROOT / verifier, snapshot / verifier)
             for name in names:
                 shutil.copyfile(snapshot / '.github/disabled-workflows' / name, snapshot / '.github/workflows' / name)
             return subprocess.run([sys.executable, str(snapshot / script)], cwd=snapshot).returncode

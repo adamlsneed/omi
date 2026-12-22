@@ -1,0 +1,3 @@
+{
+  "change": "Fixed a duplicate microphone restart that could interrupt capture while system audio was still recording"
+}

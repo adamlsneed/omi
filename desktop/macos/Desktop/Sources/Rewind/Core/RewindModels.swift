@@ -151,31 +151,6 @@ struct Screenshot: Codable, FetchableRecord, MutablePersistableRecord, Identifia
   }
 }
 
-// MARK: - Search Result
-
-/// A search result containing a screenshot and match information
-struct ScreenshotSearchResult: Identifiable, Equatable {
-  let screenshot: Screenshot
-  let matchedText: String?
-  let contextSnippet: String?
-  let matchingBlocks: [OCRTextBlock]
-
-  var id: Int64? { screenshot.id }
-
-  init(screenshot: Screenshot, query: String? = nil) {
-    self.screenshot = screenshot
-    self.matchedText = query
-
-    if let query = query, !query.isEmpty {
-      self.contextSnippet = screenshot.contextSnippet(for: query)
-      self.matchingBlocks = screenshot.matchingBlocks(for: query)
-    } else {
-      self.contextSnippet = nil
-      self.matchingBlocks = []
-    }
-  }
-}
-
 // MARK: - Search Result Group
 
 /// A group of search results from the same app/window context within a time window
@@ -471,13 +446,13 @@ class RewindSettings: ObservableObject {
   /// When true, skip Rewind persistence for browser private/incognito windows.
   @Published var suppressPrivateBrowsing: Bool {
     didSet {
-      defaults.set(suppressPrivateBrowsing, forKey: "rewindSuppressPrivateBrowsing")
+      defaults.set(suppressPrivateBrowsing, forKey: .rewindSuppressPrivateBrowsing)
     }
   }
 
   @Published var excludedWindowPatterns: Set<String> {
     didSet {
-      defaults.set(Array(excludedWindowPatterns), forKey: "rewindExcludedWindowPatterns")
+      defaults.set(Array(excludedWindowPatterns), forKey: DefaultsKey.rewindExcludedWindowPatterns.rawValue)
     }
   }
 
@@ -494,8 +469,9 @@ class RewindSettings: ObservableObject {
     self.retentionDays = defaults.object(forKey: "rewindRetentionDays") as? Int ?? 7
     self.captureInterval = defaults.object(forKey: "rewindCaptureInterval") as? Double ?? 3.0
     self.removedDefaults = Set(defaults.array(forKey: "rewindRemovedDefaultApps") as? [String] ?? [])
-    self.suppressPrivateBrowsing = defaults.object(forKey: "rewindSuppressPrivateBrowsing") as? Bool ?? true
-    self.excludedWindowPatterns = Set(defaults.array(forKey: "rewindExcludedWindowPatterns") as? [String] ?? [])
+    self.suppressPrivateBrowsing = defaults.object(forKey: .rewindSuppressPrivateBrowsing) as? Bool ?? true
+    self.excludedWindowPatterns = Set(
+      defaults.array(forKey: DefaultsKey.rewindExcludedWindowPatterns.rawValue) as? [String] ?? [])
 
     // Load excluded apps, merging in any new defaults
     if let savedApps = defaults.array(forKey: "rewindExcludedApps") as? [String] {

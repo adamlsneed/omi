@@ -208,6 +208,13 @@ def check_new_markers(base: str, changed_files_path: Path) -> int:
     for path in changed_files_path.read_text(encoding="utf-8").splitlines():
         if not path or excluded_by_normalized_policy(path) or not Path(path).is_file():
             continue
+        # Every added line is present in the working file. Avoid three Git
+        # processes per path on large merges when there is no possible marker.
+        try:
+            if not MARKER_RE.search(Path(path).read_text(encoding="utf-8")):
+                continue
+        except (OSError, UnicodeDecodeError):
+            pass
         try:
             additions = added_lines(base, path)
         except RuntimeError as exc:

@@ -343,6 +343,16 @@ class GitFixtureTests(unittest.TestCase):
             {"known_state", "known", "cross_file_state", "unique_binary_state"},
         )
 
+    def test_large_sync_reads_each_binary_blob_and_keeps_overlapping_matches(self) -> None:
+        self.write("data.bin", "x" * 100000 + "\x00zero_one_two\x00")
+        self.write("copy.bin", "x" * 100000 + "\x00zero_one_two\x00")
+        self.git("add", ".")
+        self.git("commit", "-qm", "long binary fixture")
+        terms = {"zero_one", "one_two", "known_state"} | {f"missing_{n}" for n in range(20)}
+        self.assertEqual(check.existing_literals(self.root, "HEAD", terms), {"zero_one", "one_two", "known_state"})
+        with self.assertRaises(RuntimeError):
+            check.existing_literals(self.root, "missing-ref", terms)
+
     def test_merge_base_not_current_base_tip(self) -> None:
         self.git("checkout", "-qb", "base-advance")
         self.write("elsewhere.txt", "future_state\n")

@@ -4,25 +4,23 @@ import XCTest
 
 @MainActor
 final class AppProviderStateTests: XCTestCase {
-  func testIsAppEnabledPrefersLiveProviderStateOverStaleValue() {
+  func testIsAppEnabledPrefersLiveProviderStateOverStaleValue() async throws {
     let provider = AppProvider()
-    provider.apps = [makeApp(id: "spotify", enabled: true)]
-    let staleApp = makeApp(id: "spotify", enabled: false)
+    provider.apps = [try makeApp(id: "spotify", enabled: true)]
+    let staleApp = try makeApp(id: "spotify", enabled: false)
 
     XCTAssertTrue(provider.isAppEnabled(staleApp))
   }
 
-  func testIsAppEnabledReadsCategoryFilteredState() {
+  func testIsAppEnabledReadsCategoryFilteredState() async throws {
     let provider = AppProvider()
-    provider.filteredApps = [makeApp(id: "notes", enabled: true)]
-    let staleApp = makeApp(id: "notes", enabled: false)
+    provider.filteredApps = [try makeApp(id: "notes", enabled: true)]
+    let staleApp = try makeApp(id: "notes", enabled: false)
 
     XCTAssertTrue(provider.isAppEnabled(staleApp))
   }
 
-  private func makeApp(id: String, enabled: Bool, capabilities: [String] = []) -> OmiApp {
-    let capabilitiesData = try! JSONEncoder().encode(capabilities)
-    let capabilitiesJSON = String(data: capabilitiesData, encoding: .utf8)!
+  private func makeApp(id: String, enabled: Bool) throws -> OmiApp {
     let json = """
       {
         "id": "\(id)",
@@ -31,7 +29,7 @@ final class AppProviderStateTests: XCTestCase {
         "image": "",
         "category": "other",
         "author": "Omi",
-        "capabilities": \(capabilitiesJSON),
+        "capabilities": [],
         "approved": true,
         "private": false,
         "installs": 0,
@@ -40,6 +38,6 @@ final class AppProviderStateTests: XCTestCase {
         "enabled": \(enabled)
       }
       """
-    return try! JSONDecoder().decode(OmiApp.self, from: Data(json.utf8))
+    return try JSONDecoder().decode(OmiApp.self, from: Data(json.utf8))
   }
 }

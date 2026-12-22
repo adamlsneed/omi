@@ -13,7 +13,9 @@ def accepted_entry(kind: str, path: str, source: bytes) -> dict:
 
 
 def accepted_sync_size(path: str, source: bytes, base: str, upstream: str | None) -> dict:
-    snapshot = ACCEPTANCE.get('december_8_line_count', {})
+    snapshot = ACCEPTANCE.get('december_22_sync', {})
+    if not snapshot or base != snapshot.get('base'):
+        snapshot = ACCEPTANCE.get('december_8_line_count', {})
     if base != snapshot.get('base') or upstream != snapshot.get('upstream'):
         return {}
     entry = snapshot.get('paths', {}).get(path, {})
@@ -21,11 +23,25 @@ def accepted_sync_size(path: str, source: bytes, base: str, upstream: str | None
     return entry if entry.get('blob') == digest else {}
 
 
+def december_22_snapshot(root: Path, base: str) -> dict:
+    import subprocess
+    from fork_policy import git, upstream_base
+
+    snapshot = ACCEPTANCE.get('december_22_sync', {})
+    try:
+        if (snapshot and git(root, 'rev-parse', f'{base}^{{commit}}') == snapshot['base']
+                and upstream_base(root) == snapshot['upstream']):
+            return snapshot
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return {}
+
+
 def accepted_sync_firestore(root: Path, base: str) -> dict[str, str]:
     """Budget exemptions for Adam's December 9 approval: exact base, exact upstream site bytes."""
     import subprocess
 
-    snapshot = ACCEPTANCE.get('december_9_firestore', {})
+    snapshot = december_22_snapshot(root, base) or ACCEPTANCE.get('december_9_firestore', {})
     try:
         resolved = subprocess.check_output(
             ['git', 'rev-parse', f'{base}^{{commit}}'], cwd=root, text=True, stderr=subprocess.DEVNULL
@@ -60,6 +76,9 @@ def accepted_outline_speaker(root: Path, path: str, source: bytes, base: str) ->
     """Accept only Adam's two expressions in the exact frozen fork integration."""
     import subprocess
 
+    current = ACCEPTANCE.get('december_22_sync', {}).get('speaker', {})
+    if path == current.get('path') and december_22_snapshot(root, base):
+        return accepted_entry('december_22_sync', 'speaker', source)
     snapshot = ACCEPTANCE.get('december_8_outline_speaker', {})
     digest = hashlib.sha1(b'blob ' + str(len(source)).encode() + b'\0' + source).hexdigest()
     if path != snapshot.get('path') or digest != snapshot.get('blob'):
@@ -86,3 +105,23 @@ def accepted_outline_speaker(root: Path, path: str, source: bytes, base: str) ->
         return snapshot
     except (KeyError, OSError, subprocess.SubprocessError):
         return {}
+
+
+def accepted_flag_findings(root: Path, base: str) -> set[str]:
+    return exact_findings(root, base, 'flag_reviews', {'config/feature-flags.yaml', 'config/feature-flag-registry-rulings.json',
+                      'config/feature-flag-admission-baseline.json'})
+
+
+def exact_findings(root: Path, base: str, name: str, inputs: set[str]) -> set[str]:
+    review = december_22_snapshot(root, base).get(name, {})
+    blobs = review.get('blobs', {})
+    if not inputs or set(blobs) != inputs:
+        return set()
+    try:
+        for path, expected in blobs.items():
+            source = (root / path).read_bytes()
+            if hashlib.sha1(b'blob ' + str(len(source)).encode() + b'\0' + source).hexdigest() != expected:
+                return set()
+    except OSError:
+        return set()
+    return set(review.get('errors', []))

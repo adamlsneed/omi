@@ -17,36 +17,64 @@ from typing import Any
 
 from feature_flag_parser_defaults import parser_defaults
 from feature_flag_registry import (
+    ADMISSION_BASELINE_PATH,
+    LEVERS_ENV,
     REVIEW_GRACE_DAYS,
     RAMP_REQUIRED_FROM,
     ROOT,
     Read,
     SHADOW_EXPIRY_PATH,
     _ramp_applies_to,
+    admission_baseline_errors,
+    admission_errors,
+    admission_snapshot,
     duplicate_declaration_sources,
     due_dates,
+    effective_due,
     extract_action_declarations,
     extract_code_reads,
     extract_deploy_declarations,
     extract_file_reads,
     load_registry,
+    parse_admission_baseline,
     ramp_due,
     relevant_code,
+    render_admission_baseline,
     render_shadow_expiry,
     shadow_expiry,
     source_text,
     validate_registry,
 )
-from fork_policy import mirrors_upstream, upstream_base
-from fork_sync_acceptance import accepted_entry
+from fork_policy import first_rule_base, mirrors_upstream, upstream_base
+from fork_sync_acceptance import accepted_entry, accepted_flag_findings
 
 AS_OF = re.compile(r"<!-- feature-flag-registry as-of: (\d{4}-\d{2}-\d{2}) -->")
 
 # Only new rollout rows are gated; existing rows still contribute to the count.
-MAX_UNRAMPED_PER_OWNER = 5
+MAX_UNRAMPED_PER_OWNER = 2
 ACCOUNT_OWNERS = {"dazheng"}
 # Keys use owner_tokens(); exceptions require an ISO expires date and reason.
-OWNER_BACKLOG_EXCEPTIONS: dict[str, dict[str, str]] = {}
+OWNER_BACKLOG_EXCEPTIONS: dict[str, dict[str, str]] = {
+    # Only new keys need admission. SCA-2520 stays off pending serving and rollback reader proof.
+    "goal: pipeline": {
+        "expires": "2026-12-21",
+        "reason": (
+            "SCA-9157 Parakeet phrase-boosting switch and owner cohort (ramp due 2027-01-31), "
+            "SCA-2520 default-off conversation writes and empty extension list (David T3 593dd317)"
+        ),
+        "keys": (
+            "BATCH_PIPELINE_PARAKEET_PHRASE_BOOSTING_ENABLED,batch_parakeet_phrase_boost,"
+            "CONVERSATION_HEADROOM_WRITES,CONVERSATION_BINARY_EXTENSIONS"
+        ),
+    },
+    # Needed only while CR-1 #28956 adds its receipt-lookup switch; the Margin lead ramps or retires the
+    # stale Goal: Margin rows separately.
+    "goal: margin": {
+        "expires": "2026-12-26",
+        "reason": "David GO event:ev-2e80166a56f033ca6228 (CR-1 #28956)",
+        "keys": "GO_BATCH_SESSION_RECEIPT_LOOKUP",
+    },
+}
 
 REGISTRY_PATH = "config/feature-flags.yaml"
 BASELINE_PATH = "config/feature-flag-registry-baseline.json"
@@ -286,6 +314,62 @@ def snapshot_review_acceptance(root: Path, base_sha: str, base: dict[str, Any],
         return expected
     except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError):
         return Counter()
+def check_expiry(base, registry, today, errors, *, rulings=None, base_rulings=None):
+    def effective_date(row, active_rulings, raw_due):
+        ruling = (active_rulings or {}).get(row["key"])
+        if ruling and raw_due < ruling[1] and today < ruling[1] + GRACE:
+            return ruling[1]
+        return raw_due
+
+    def is_expired(row, active_rulings):
+        review_due = effective_due(row) if row.get("review_by") else None
+        delete_due = date.fromisoformat(row["delete_after"]) if row.get("delete_after") else None
+        return any(
+            effective_date(row, active_rulings, due) < today
+            for due in (review_due, delete_due)
+            if due is not None
+        )
+
+    def expired(rows, active_rulings):
+        return {row["key"] for row in rows if is_expired(row, active_rulings)}
+
+    old = {row["key"]: row for row in base["flags"]}
+    current = {row["key"]: row for row in registry["flags"]}
+    for key in sorted(current.keys() - old.keys()):
+        row = current[key]
+        if row.get("lifecycle") == "rollout" and row.get("auto_action") not in ("advance", "revert", "retire"):
+            errors.append(f"{key}: new rollout needs auto_action (advance, revert or retire) at its deadline")
+
+    old_overdue = expired(old.values(), base_rulings if base_rulings is not None else rulings)
+    overdue = expired(current.values(), rulings)
+    # Diff-scoped ratchet: fail only when this PR adds or modifies an expired row (never fail
+    # unrelated PRs on untouched grandfathered rows rolling past midnight UTC).
+    changed = sorted(key for key in overdue if key not in old_overdue or current[key] != old.get(key))
+    if changed:
+        errors.append(
+            f"{REGISTRY_PATH}: {len(overdue)} expired ({len(changed)} added or modified), retire {', '.join(changed)}. "
+            "Remove readers and bindings first, then remove the row with "
+            f"""vim +'/"key": *{json.dumps(changed[0])}/' +d {REGISTRY_PATH} """
+            "and run python3 scripts/render_feature_flag_registry.py"
+        )
+
+
+def check_record_route(root, errors):
+    import yaml
+
+    overlay = root / "backend/deploy/runtime_env/prod.overlay.yaml"
+    if not overlay.exists():
+        return
+    document = yaml.safe_load(overlay.read_text())
+    services = document.get("overlay", {}).get("cloud_run", {}).get("services", {})
+    for service, config in services.items():
+        env = config.get("env", {})
+        settlement = str(env.get("GO_BATCH_EXTERNAL_RECORD_SETTLEMENT_ENABLED", {}).get("value", "")).lower()
+        if str(env.get("GO_BATCH_RECORD_WAL_ROUTE", {}).get("value", "")).strip().lower() == "on" and (
+            settlement not in {"1", "true", "on"}
+        ):
+            errors.append(f"{overlay}: {service} must enable GO_BATCH_EXTERNAL_RECORD_SETTLEMENT_ENABLED "
+                          "before routing Record WAL (#29267)")
 
 
 def check_diff_rules(base: dict[str, Any], registry: dict[str, Any], errors: list[str]) -> None:
@@ -297,7 +381,12 @@ def check_diff_rules(base: dict[str, Any], registry: dict[str, Any], errors: lis
                 errors.append(f"{key}: owner names an account; name the owning lane or area")
             continue
         old = base_flags[key]
-        if "extension" in old and old["extension"]["until"] != entry.get("extension", {}).get("until"):
+        # Like the ramp plan, the extension binds only while the row is still an open rollout.
+        if (
+            "extension" in old
+            and _ramp_applies_to(entry)
+            and old["extension"]["until"] != entry.get("extension", {}).get("until")
+        ):
             errors.append(f"{key}: second extension refused: ramp or retire")
         if old.get("ramp", {}).get("done_by") and "ramp" not in entry and _ramp_applies_to(entry):
             errors.append(f"{key}: ramp deadline removed; keep the plan, ramp, or retire")
@@ -314,6 +403,15 @@ def check_owner_backlog(
 ) -> None:
     base_keys = {entry["key"] for entry in base["flags"]}
     counts = owner_backlog(base, current_date)
+    # One expired ramp already blocks another rollout for its owner. Legacy
+    # rows without a ramp use their review deadline, including extensions.
+    overdue = {
+        owner
+        for row in base["flags"]
+        if row["lifecycle"] == "rollout" and row["decision"] in {"pending", "undecided"}
+        and (ramp_due(row) if "ramp" in row else effective_due(row)) + GRACE <= current_date
+        for owner in owner_tokens(row["owner"])
+    }
     added_debt = owner_backlog(
         {"flags": [entry for entry in registry["flags"] if entry["key"] not in base_keys]}, current_date
     )
@@ -321,18 +419,25 @@ def check_owner_backlog(
         if entry["key"] in base_keys or entry["lifecycle"] != "rollout":
             continue
         for owner in owner_tokens(entry["owner"]):
-            if counts[owner] < MAX_UNRAMPED_PER_OWNER and counts[owner] + added_debt[owner] <= MAX_UNRAMPED_PER_OWNER:
+            if (owner not in overdue and counts[owner] < MAX_UNRAMPED_PER_OWNER
+                    and counts[owner] + added_debt[owner] <= MAX_UNRAMPED_PER_OWNER):
                 continue
             message = (
                 f"{entry['key']}: owner={owner} had {counts[owner]} unramped flags at merge-base "
                 f"(cap {MAX_UNRAMPED_PER_OWNER}); ramp or retire before adding"
             )
-            if counts[owner] < MAX_UNRAMPED_PER_OWNER:
+            if owner in overdue and counts[owner] < MAX_UNRAMPED_PER_OWNER:
+                message = f"{entry['key']}: owner={owner} has an overdue rollout; ramp or retire before adding"
+            elif counts[owner] < MAX_UNRAMPED_PER_OWNER:
                 message = (
                     f"{entry['key']}: owner={owner} would have {counts[owner] + added_debt[owner]} unramped flags "
                     f"after this diff (cap {MAX_UNRAMPED_PER_OWNER}); ramp or retire before adding"
                 )
             exception = OWNER_BACKLOG_EXCEPTIONS.get(owner)
+            # An exception may name the only keys it admits (comma-separated); others still hit the cap.
+            if exception is not None and "keys" in exception:
+                if entry["key"] not in {key.strip() for key in exception["keys"].split(",")}:
+                    exception = None
             if exception is None:
                 errors.append(message)
                 continue
@@ -378,6 +483,168 @@ def budget_deadlines(root: Path, current_date: date) -> tuple[list[dict[str, str
     return soon, past
 
 
+def load_admission(root: Path, errors: list[str]) -> dict[str, Any] | None:
+    """The admission baseline, which arms the admission gate; the product repository must carry it."""
+    path = root / ADMISSION_BASELINE_PATH
+    if path.is_file():
+        return parse_admission_baseline(path.read_text(encoding="utf-8"))
+    if root == ROOT.resolve():
+        errors.append(f"{ADMISSION_BASELINE_PATH}: missing committed admission baseline")
+    return None
+
+
+def admission_base(root: Path, base: str) -> str:
+    return first_rule_base(root, base, "8b707d5986b85a1c6652f77ffdacaeee3242a573",
+                           REGISTRY_PATH, ADMISSION_BASELINE_PATH, RULINGS_PATH)
+
+
+def load_base_admission(
+    root: Path, base_sha: str, admission: dict[str, Any] | None, errors: list[str]
+) -> dict[str, Any] | None:
+    content = base_file(root, admission_base(root, base_sha), ADMISSION_BASELINE_PATH)
+    if content is None:
+        return None
+    if admission is None:
+        errors.append(f"{ADMISSION_BASELINE_PATH}: removing the admission baseline is forbidden")
+    return parse_admission_baseline(content)
+
+
+def base_read_keys(root: Path, base_sha: str, candidates: set[str], known: set[str]) -> set[str]:
+    """The candidate keys a flag-read site already reads in the merge-base tree.
+
+    Seeding the admission baseline must not grandfather a read the same diff adds, so each candidate
+    is proven against the base blobs of the relevant files whose text names it.
+    """
+    if not candidates:
+        return set()
+    needles = sorted({key.split(".", 1)[1] if key.startswith(f"{LEVERS_ENV}.") else key for key in candidates})
+    patterns = [arg for needle in needles for arg in ("-e", needle)]
+    result = subprocess.run(
+        ["git", "grep", "-l", "-F", *patterns, base_sha, "--"],
+        cwd=root,
+        env={key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    if result.returncode not in (0, 1):
+        raise subprocess.SubprocessError(f"git grep at {base_sha}: {result.stderr.strip()}")
+    paths = [
+        path
+        for line in result.stdout.splitlines()
+        if relevant_code(path := line.split(":", 1)[1] if line.startswith(f"{base_sha}:") else line)
+    ]
+    if not paths:
+        return set()
+    # One cat-file process for every blob: a git process per file costs seconds on a wide seed.
+    blobs = subprocess.run(
+        ["git", "cat-file", "--batch"],
+        cwd=root,
+        env={key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
+        input="".join(f"{base_sha}:{path}\n" for path in paths).encode(),
+        capture_output=True,
+        check=True,
+        timeout=60,
+    ).stdout
+    found: set[str] = set()
+    offset = 0
+    for path in paths:
+        header_end = blobs.index(b"\n", offset)
+        size = int(blobs[offset:header_end].split()[2])
+        text = blobs[header_end + 1 : header_end + 1 + size].decode("utf-8", errors="replace")
+        offset = header_end + 2 + size
+        found.update(read.key for read in extract_file_reads(path, text, known, scan_all=True))
+    return found & candidates
+
+
+# Count each live spelling once, including aliases and grandfathered code-only reads.
+GO_BATCH_CAP = 12
+
+
+def check_go_batch_cap(keys: set[str], errors: list[str]) -> None:
+    count = sum(key.startswith("GO_BATCH_") for key in keys)
+    if count > GO_BATCH_CAP:
+        errors.append(f"GO_BATCH_* flag cap exceeded ({count}/{GO_BATCH_CAP}): retire an existing flag and its reads")
+
+
+def known_keys(registry: dict[str, Any]) -> set[str]:
+    return (
+        {entry["key"] for entry in registry["flags"]}
+        | {alias for entry in registry["flags"] for alias in entry.get("aliases", [])}
+        | {entry["key"] for entry in registry["ignore"]}
+        | {entry["key"] for entry in registry["retired"]}
+    )
+
+
+def write_admission_baseline(root: Path) -> None:
+    """Regenerate the admission baseline from the registry and code; the merge-base copy still caps it."""
+    registry = load_registry(root / REGISTRY_PATH)
+    known = known_keys(registry)
+    unregistered = {read.key for read in extract_code_reads(root, known) if read.key not in known}
+    (root / ADMISSION_BASELINE_PATH).write_text(
+        render_admission_baseline(admission_snapshot(registry, unregistered)), encoding="utf-8"
+    )
+
+
+def report_flag_findings(root: Path, base_sha: str, errors: list[str], warnings: list[str]) -> list[str]:
+    approved = accepted_flag_findings(root, base_sha) if base_sha and errors else set()
+    for error in sorted(set(errors) & approved):
+        warnings.append(f"UPSTREAM REVIEW TRANSITION: {error} (approved snapshot debt)")
+    return sorted(set(errors) - approved)
+
+
+def check_fast(root: Path, changed_files: list[str], base: str, *, as_of: date | None = None) -> list[str]:
+    """Pre-push tier: the admission gate on registry rows, and new reads in the changed files only."""
+    current_date = as_of or datetime.now(timezone.utc).date()
+    registry = load_registry(root / REGISTRY_PATH)
+    errors = validate_registry(registry, root=root, as_of=current_date)
+    if errors:
+        return errors
+    admission = load_admission(root, errors)
+    try:
+        base_sha = git(root, "rev-parse", "--verify", f"{base}^{{commit}}").strip()
+    except subprocess.SubprocessError as error:
+        return [*errors, f"cannot resolve base {base}: {error}"]
+    base_content = base_file(root, base_sha, REGISTRY_PATH)
+    base_registry = load_base_registry(base_content) if base_content is not None else None
+    if base_registry is not None:
+        rulings_path = root / RULINGS_PATH
+        rulings = parse_rulings(rulings_path.read_text(encoding="utf-8")) if rulings_path.is_file() else {}
+        old_rulings = parse_rulings(base_file(root, base_sha, RULINGS_PATH) or "[]")
+        check_expiry(base_registry, registry, current_date, errors, rulings=rulings, base_rulings=old_rulings)
+    previous = load_base_admission(root, base_sha, admission, errors)
+    known = known_keys(registry)
+    if admission is not None:
+        base_flags = {entry["key"]: entry for entry in base_registry["flags"]} if base_registry else None
+        errors.extend(admission_errors(registry, admission, base_flags=base_flags, as_of=current_date))
+        seeded = (
+            base_read_keys(root, base_sha, set(admission["unregistered_reads"]), known)
+            if previous is None and base_registry is not None
+            else None
+        )
+        errors.extend(
+            admission_baseline_errors(
+                admission, previous, base_registry, registry, present=None, known=known, base_reads=seeded
+            )
+        )
+    grandfathered = set(admission["unregistered_reads"]) if admission else set()
+    for path in changed_files:
+        if not relevant_code(path):
+            continue
+        text = source_text(root, path)
+        if text is None:
+            continue
+        for read in extract_file_reads(path, text, known):
+            if read.key not in known and read.key not in grandfathered:
+                errors.append(f"{read.path}:{read.line}: unregistered feature flag: {read.key}")
+    warnings: list[str] = []
+    remaining = report_flag_findings(root, base_sha, errors, warnings)
+    for warning in warnings:
+        print(warning)
+    return remaining
+
+
 def check(root: Path, *, check_render: bool = True, as_of: date | None = None) -> tuple[list[str], list[str]]:
     current_date = as_of or datetime.now(timezone.utc).date()
     registry_path = root / REGISTRY_PATH
@@ -385,6 +652,7 @@ def check(root: Path, *, check_render: bool = True, as_of: date | None = None) -
     errors = validate_registry(registry, root=root, as_of=current_date)
     if errors:
         return errors, []
+    check_record_route(root, errors)
     for owner, count in sorted(owner_backlog(registry, current_date).items()):
         print(f"FLAG_OWNER_BACKLOG owner={owner} unramped={count}")
     warnings: list[str] = []
@@ -394,6 +662,7 @@ def check(root: Path, *, check_render: bool = True, as_of: date | None = None) -
     rulings = parse_rulings(rulings_path.read_text(encoding="utf-8")) if rulings_path.is_file() else {}
     if root == ROOT.resolve() and not baseline_path.is_file():
         errors.append(f"{BASELINE_PATH}: missing committed baseline")
+    admission = load_admission(root, errors)
     expiry_path = root / SHADOW_EXPIRY_PATH
     if expiry_path.is_file() or shadow_expiry(registry):
         current = expiry_path.read_text(encoding="utf-8") if expiry_path.is_file() else ""
@@ -421,10 +690,22 @@ def check(root: Path, *, check_render: bool = True, as_of: date | None = None) -
     known = set(flags) | set(alias_to_key) | ignored | retired
     reads = extract_code_reads(root, known)
     present = {read.key for read in reads}
+    check_go_batch_cap(set(flags) | set(alias_to_key) | present, errors)
+    # A baseline row exists to grandfather a live flag's past-due deadline. Once the key is
+    # retired or gone from the registry (and nothing reads it), the row is stale: delete it.
+    for key in sorted(baseline.keys() - flags.keys()):
+        if key in retired:
+            errors.append(f"{BASELINE_PATH}: stale row for retired key {key}; delete it")
+        elif key not in present:
+            errors.append(f"{BASELINE_PATH}: stale row for {key}, which is absent from {REGISTRY_PATH}; delete it")
     # With no comparison available, enforce deadlines on all rows. The
     # committed baseline requires a merge-base for its shrink-only contract.
     touched = set(flags)
     removed_baseline_rows: dict[str, Any] = {}
+    base_sha = ""
+    base: dict[str, Any] | None = None
+    base_flags: dict[str, Any] | None = None
+    previous_admission: dict[str, Any] | None = None
     try:
         base_sha = git(root, "merge-base", "HEAD", "origin/main").strip()
         base_content = base_file(root, base_sha, REGISTRY_PATH)
@@ -439,6 +720,9 @@ def check(root: Path, *, check_render: bool = True, as_of: date | None = None) -
         else:
             warnings.append(f"WARNING: registry diff rules and owner backlog gate skipped: {message}")
     else:
+        previous_admission = load_base_admission(root, base_sha, admission, errors)
+        old_rulings = parse_rulings(base_file(root, base_sha, RULINGS_PATH) or "[]")
+        check_expiry(base, registry, current_date, errors, rulings=rulings, base_rulings=old_rulings)
         diff_errors: list[str] = []
         check_diff_rules(base, registry, diff_errors)
         check_owner_backlog(base, registry, current_date, diff_errors, warnings)
@@ -452,7 +736,6 @@ def check(root: Path, *, check_render: bool = True, as_of: date | None = None) -
                 warnings.append(f'UPSTREAM REVIEW TRANSITION: {error} (approved snapshot debt)')
             else:
                 errors.append(error)
-        old_rulings = parse_rulings(base_file(root, base_sha, RULINGS_PATH) or "[]")
         old_baseline = base_file(root, base_sha, BASELINE_PATH)
         if old_baseline is None and baseline_path.is_file():
             old_baseline = fork_migration_seed(root)
@@ -473,10 +756,24 @@ def check(root: Path, *, check_render: bool = True, as_of: date | None = None) -
                 touched.add(key)
     for key in rulings.keys() - flags.keys():
         errors.append(f"{RULINGS_PATH}: unknown flag key {key}")
+    grandfathered_reads: set[str] = set()
+    if admission is not None:
+        grandfathered_reads = set(admission["unregistered_reads"])
+        seeded = (
+            base_read_keys(root, base_sha, grandfathered_reads, known)
+            if previous_admission is None and base is not None
+            else None
+        )
+        errors.extend(admission_errors(registry, admission, base_flags=base_flags, as_of=current_date))
+        errors.extend(
+            admission_baseline_errors(
+                admission, previous_admission, base, registry, present=present, known=known, base_reads=seeded
+            )
+        )
     for read in reads:
         if read.key in retired:
             errors.append(f"{read.path}:{read.line}: retired name reintroduced: {read.key}")
-        elif read.key not in known:
+        elif read.key not in known and read.key not in grandfathered_reads:
             errors.append(f"{read.path}:{read.line}: unregistered feature flag: {read.key}")
     for key in sorted(set(flags) | set(alias_to_key)):
         if key not in present:
@@ -585,7 +882,7 @@ def check(root: Path, *, check_render: bool = True, as_of: date | None = None) -
         print(f"FLAG_BASELINE_DEBT n={len(baseline)} past_due={len(baseline_overdue)}")
     print(f"FLAG_OVERDUE_COUNT n={len(in_grace_rows - beyond_grace_rows)}")
     print(f"FLAG_DARK_OVER_14D n={dark_over_14d}")
-    return sorted(set(errors)), warnings
+    return report_flag_findings(root, base_sha, errors, warnings), warnings
 
 
 def main() -> int:
@@ -593,7 +890,30 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--skip-render", action="store_true")
     parser.add_argument("--as-of", type=date.fromisoformat, help="YYYY-MM-DD; defaults to today")
+    parser.add_argument("--changed-files", type=Path, help="pre-push tier: newline-separated changed paths")
+    parser.add_argument("--base", help="pre-push tier: the base revision the changed files are measured from")
+    parser.add_argument(
+        "--write-admission-baseline",
+        action="store_true",
+        help=f"regenerate {ADMISSION_BASELINE_PATH}; the merge-base copy still refuses any growth",
+    )
     args = parser.parse_args()
+    if args.write_admission_baseline:
+        write_admission_baseline(args.root.resolve())
+        return 0
+    if args.changed_files is not None:
+        changed = [line.strip() for line in args.changed_files.read_text(encoding="utf-8").splitlines() if line.strip()]
+        try:
+            errors = check_fast(args.root.resolve(), changed, args.base or "origin/main", as_of=args.as_of)
+        except (OSError, ValueError, SyntaxError, subprocess.SubprocessError) as error:
+            print(f"feature-flag admission: {error}", file=sys.stderr)
+            return 1
+        for error in errors:
+            print(error, file=sys.stderr)
+        if errors:
+            return 1
+        print("feature-flag admission: OK")
+        return 0
     try:
         errors, warnings = check(args.root.resolve(), check_render=not args.skip_render, as_of=args.as_of)
         sys.stdout.flush()

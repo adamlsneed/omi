@@ -224,11 +224,41 @@ def git(root: Path, *args: str) -> str:
     return result.stdout
 
 
+def scan_base_blobs(root: Path, base: str, literals: set[str]) -> set[str]:
+    """Scan each distinct blob once, including binary and export-ignored files."""
+    tree = git(root, "ls-tree", "-r", "--format=%(objecttype) %(objectname)", base)
+    blobs = dict.fromkeys(row[5:] for row in tree.splitlines() if row.startswith("blob "))
+    pending = {literal: literal.encode() for literal in literals}
+    with subprocess.Popen(
+        ["git", "cat-file", "--batch"], cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    ) as reader:
+        assert reader.stdin is not None and reader.stdout is not None
+        for oid in blobs:
+            reader.stdin.write(oid.encode() + b"\n")
+            reader.stdin.flush()
+            header = reader.stdout.readline().split()
+            if len(header) != 3 or header[:2] != [oid.encode(), b"blob"] or not header[2].isdigit():
+                raise RuntimeError(f"cannot read merge-base blob {oid}")
+            size = int(header[2])
+            data = reader.stdout.read(size)
+            if len(data) != size or reader.stdout.read(1) != b"\n":
+                raise RuntimeError(f"short read of merge-base blob {oid}")
+            pending = {key: value for key, value in pending.items() if value not in data}
+        reader.stdin.close()
+        if reader.wait():
+            raise RuntimeError(f"git cat-file failed at {base}")
+    return literals.difference(pending)
+
+
 def existing_literals(root: Path, base: str, literals: set[str]) -> set[str]:
     # Search the entire merge-base tree, not just pipeline paths. grep's exit 1
     # means absent; a missing ref/object or any other error must fail closed.
     if not literals:
         return set()
+    # On a full upstream merge, grep -o rescans long minified lines for each
+    # occurrence of every pattern. Batch large sets by object instead.
+    if len(literals) >= 16:
+        return scan_base_blobs(root, base, literals)
     patterns = [arg for literal in sorted(literals) for arg in ("-e", literal)]
     # One tree scan per PR. Only the fixed-string matches are returned; --text
     # keeps the anywhere-at-base rule even for a match inside a binary blob.

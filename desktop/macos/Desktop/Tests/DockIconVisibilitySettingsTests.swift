@@ -4,27 +4,22 @@ import XCTest
 @testable import Omi_Computer
 
 final class DockIconVisibilitySettingsTests: XCTestCase {
-  private var defaults: UserDefaults!
-
-  override func setUp() {
-    super.setUp()
-    defaults = UserDefaults(suiteName: "DockIconVisibilitySettingsTests")
-    defaults.removePersistentDomain(forName: "DockIconVisibilitySettingsTests")
+  private func makeDefaults() throws -> UserDefaults {
+    let suite = "DockIconVisibilitySettingsTests.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    return defaults
   }
 
-  override func tearDown() {
-    defaults.removePersistentDomain(forName: "DockIconVisibilitySettingsTests")
-    defaults = nil
-    super.tearDown()
-  }
-
-  func testDefaultsToShowingDockIcon() {
+  func testDefaultsToShowingDockIcon() throws {
+    let defaults = try makeDefaults()
     let settings = DockIconVisibilitySettings(defaults: defaults)
 
     XCTAssertFalse(settings.hidesDockIcon)
   }
 
-  func testPersistsHiddenDockIconPreference() {
+  func testPersistsHiddenDockIconPreference() throws {
+    let defaults = try makeDefaults()
     var settings = DockIconVisibilitySettings(defaults: defaults)
 
     settings.hidesDockIcon = true

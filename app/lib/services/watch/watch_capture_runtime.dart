@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/widgets.dart';
 import 'package:omi/backend/preferences.dart';
 import 'package:omi/env/env.dart';
 import 'package:omi/gen/pigeon_communicator.g.dart';
@@ -28,8 +29,20 @@ class WatchCaptureRuntime implements WatchCaptureFlutterAPI {
     if (!Platform.isIOS) return;
     WatchCaptureFlutterAPI.setUp(this);
     _auth = FirebaseAuth.instance.authStateChanges().listen((_) => unawaited(tick()));
-    _timer = Timer.periodic(const Duration(seconds: 5), (_) => unawaited(tick()));
+    onLifecycle(WidgetsBinding.instance.lifecycleState);
     unawaited(tick());
+  }
+
+  // Native inbox wakes and scheduled retries continue to call processPendingCaptures
+  // while paused or headless. Only the foreground needs a periodic retry.
+  void onLifecycle(AppLifecycleState? state) {
+    if (!Platform.isIOS || _disposed) return;
+    if (state == AppLifecycleState.resumed) {
+      _timer ??= Timer.periodic(const Duration(seconds: 5), (_) => unawaited(tick()));
+    } else {
+      _timer?.cancel();
+      _timer = null;
+    }
   }
 
   String _owner() {

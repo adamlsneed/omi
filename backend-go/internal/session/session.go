@@ -56,6 +56,21 @@ const (
 	Soniox Route = "soniox"
 )
 
+// Funding records who funds a chunk's compute. The edge decides it once at
+// admission from the signed owner proof; it is never read from the request
+// body. An empty value is platform funding, so rows admitted before BYOK
+// support keep their meaning.
+type Funding string
+
+const (
+	// PlatformFunded chunks wait on platform entitlement and are metered in owner_usage.
+	PlatformFunded Funding = ""
+	// BYOKFunded chunks belong to an owner whose validated keys exempt them from
+	// platform allowance. As in Python's batch route, speech still uses managed
+	// credentials: no customer key reaches this service.
+	BYOKFunded Funding = "byok"
+)
+
 // ObjectRef identifies a version of a staged object.
 type ObjectRef struct {
 	URI        string
@@ -78,6 +93,7 @@ type Chunk struct {
 	Result        json.RawMessage
 	SpeechSeconds float64
 	Paid          bool
+	Kind          Kind
 }
 
 // Session tracks the publication state of a group of captured chunks.
@@ -92,6 +108,7 @@ type Session struct {
 	DirtySince          time.Time
 	LastResultAt        time.Time
 	Revision            int64
+	RetentionGeneration int64 // Locked native Record permission for summary dispatch.
 	Flushed             int64
 	DeletedAt           time.Time
 	SummaryAt           time.Time
@@ -100,6 +117,14 @@ type Session struct {
 	FirstFlush          bool
 	Empty, DrainedEmpty bool
 	ConversationVersion time.Time
+	Kind                Kind
+	RecordRanges        []RecordRange
+	// Finish is a native recording's explicit Finish. FinishedAt is when its
+	// promotion was published; it is cleared when a later Finish replaces it.
+	Finish     *Finish
+	FinishedAt time.Time
+	// Drained means no chunk of the session awaits compute.
+	Drained bool
 }
 
 // OwnerUsage is incremented in the same transaction that settles a chunk.
@@ -119,15 +144,19 @@ type Conversation struct {
 
 // Result carries settled recognition output and usage evidence.
 type Result struct {
-	Payload       json.RawMessage
-	SpeechSeconds float64
-	Paid          bool
-	Failed        bool
+	SpeechDetectedNoText bool
+	Payload              json.RawMessage
+	SpeechSeconds        float64
+	Paid                 bool
+	Failed               bool
 }
 
 var (
 	// ErrInvalid indicates invalid session input.
 	ErrInvalid = errors.New("session: invalid input")
+	// ErrExpired reports an admission refused because it could not commit by
+	// UploadDetails.AcceptBy. Nothing was written.
+	ErrExpired = errors.New("session: admission deadline passed")
 	// ErrAbsent indicates that the requested session or chunk is missing.
 	ErrAbsent = errors.New("session: row absent")
 	// ErrLease indicates a missing or superseded compute reservation.
@@ -142,6 +171,10 @@ const CaptureGap = 2 * time.Minute
 // Metadata carries edge facts needed by compute and conversation publication.
 // The owner comes exclusively from the tenant scope.
 type Metadata struct {
+	JournalGeneration *int64       `json:"journal_generation,omitempty"`
+	HoldContent       string       `json:"hold_content,omitempty"`
+	HoldPeriod        string       `json:"hold_period,omitempty"`
+	HoldRelease       string       `json:"hold_release,omitempty"`
 	EngineEpoch       int64        `json:"engine_epoch"`
 	PrivacyGeneration int64        `json:"privacy_generation"`
 	Language          string       `json:"language"`
@@ -153,6 +186,9 @@ type Metadata struct {
 	UntrustedCapture  bool         `json:"untrusted_capture"`
 	VendorSpans       []SpeechSpan `json:"vendor_spans,omitempty"`
 	VendorSkip        bool         `json:"vendor_skip,omitempty"`
+	// Funding is set by the edge from the owner proof. A request body that
+	// supplies it is refused.
+	Funding Funding `json:"funding,omitempty"`
 }
 
 // SpeechSpan is a strict local VAD interval on a normalized chunk's clock.
