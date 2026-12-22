@@ -1,4 +1,5 @@
 import AppKit
+import OmiTheme
 import SwiftUI
 
 /// idea-capture: a small, self-dismissing toast shown for capture confirmations.
