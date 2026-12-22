@@ -282,6 +282,33 @@ int app_sd_off(void)
 /* Compile production button.c verbatim against the doubles above. */
 #include "../omi/src/lib/core/button.c"
 
+static bool pause_enabled;
+static bool paused;
+static bool capturing_idea;
+static unsigned led_updates;
+
+bool app_settings_is_double_tap_pause_feedback_enabled(void)
+{
+    return pause_enabled;
+}
+
+bool app_settings_toggle_recording_paused(void)
+{
+    paused = !paused;
+    return paused;
+}
+
+bool app_settings_toggle_idea_capture_active(void)
+{
+    capturing_idea = !capturing_idea;
+    return capturing_idea;
+}
+
+void set_led_state(void)
+{
+    led_updates++;
+}
+
 static void reset_env(int initial_pin, bool charging)
 {
     atomic_clear(&button_initialized);
@@ -297,6 +324,10 @@ static void reset_env(int initial_pin, bool charging)
     z_stub_now_ms = 0;
     power_off_requests = 0;
     work_reschedules = 0;
+    pause_enabled = false;
+    paused = false;
+    capturing_idea = false;
+    led_updates = 0;
     notify_count = 0;
     last_notify_code = 0;
     button_work.scheduled = false;
@@ -389,6 +420,7 @@ static void test_jammed_boot_hold_then_release_and_gestures(bool on_charger)
     step_poll(BUTTON_CHECK_INTERVAL);
     CHECK(notify_count == 2);
     CHECK(last_notify_code == DOUBLE_TAP);
+    CHECK(!paused && !capturing_idea && led_updates == 0);
     CHECK(power_off_requests == 0);
 
     /* Gesture 3: medium hold (480 ms >= TAP_THRESHOLD) emits BUTTON_RELEASE on release. */
@@ -434,8 +466,41 @@ static void test_released_at_boot_long_press_works_immediately(void)
     CHECK(test_conn.refs == 0);
 }
 
+static void test_pause_and_idea_gestures(void)
+{
+    reset_env(0, false);
+    CHECK(button_init() == 0);
+    pause_enabled = true;
+    for (unsigned cycle = 0; cycle < 2; cycle++) {
+        for (int tap = 0; tap < 2; tap++) {
+            sim_btn_pin = 1;
+            step_poll(BUTTON_CHECK_INTERVAL);
+            sim_btn_pin = 0;
+            step_poll(BUTTON_CHECK_INTERVAL);
+        }
+        CHECK(last_notify_code == DOUBLE_TAP);
+        CHECK(paused == (cycle == 0));
+        CHECK(led_updates == cycle * 2 + 1);
+
+        sim_btn_pin = 1;
+        step_poll(BUTTON_CHECK_INTERVAL);
+        step_poll(HOLD_PRESS_TIME);
+        CHECK(capturing_idea == (cycle == 0));
+        CHECK(last_notify_code == (capturing_idea ? HOLD_ENTER : HOLD_EXIT));
+        step_poll(BUTTON_CHECK_INTERVAL);
+        CHECK(led_updates == cycle * 2 + 2);
+        sim_btn_pin = 0;
+        step_poll(BUTTON_CHECK_INTERVAL);
+        CHECK(last_notify_code == BUTTON_RELEASE);
+        CHECK(notify_count == (cycle + 1) * 3);
+        CHECK(power_off_requests == 0);
+    }
+    CHECK(test_conn.refs == 0);
+}
+
 int main(void)
 {
+    test_pause_and_idea_gestures();
     test_init_states_pressed_vs_released();
     test_jammed_boot_hold_then_release_and_gestures(false);
     test_jammed_boot_hold_then_release_and_gestures(true);

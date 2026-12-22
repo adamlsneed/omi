@@ -23,6 +23,7 @@ class AppleRemindersDueAlarmTest < Minitest::Test
       File.write(source, SERVICE.sub("import Flutter\n", ''))
       binary = File.join(directory, 'alarm-test')
       output, status = Open3.capture2e('swiftc', '-parse-as-library', source,
+                                      File.expand_path('../Runner/SafeFoundationSinks.swift', __dir__),
                                       File.join(__dir__, 'apple_reminders_due_alarm_test.swift'), '-o', binary)
       assert status.success?, output
       output, status = Open3.capture2e(binary)

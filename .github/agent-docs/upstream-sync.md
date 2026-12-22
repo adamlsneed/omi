@@ -135,8 +135,11 @@ tarball, checksum-verified); `cmake` (symlink the NCS toolchain's
 `clang-format` 18.1.8 (`pip install clang-format==18.1.8` in a scratch venv;
 Homebrew's newer one flags upstream firmware files); `backend/.venv/bin` for
 PyYAML. Expose GNU date as `date` in the task PATH for the production boundary
-fixtures that call `date -u -d` (Homebrew coreutils). Unset agent-detection variables for the push (Claude Code: `AI_AGENT`,
-`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`): Next.js 16 halts its dev server under them.
+fixtures that call `date -u -d` (Homebrew coreutils). The Next.js development server
+can stop to display an interactive upgrade recommendation. For the test and
+push shell only, unset the agent markers `AI_AGENT`, `CLAUDECODE`,
+`CLAUDE_CODE_ENTRYPOINT`, `CODEX_CI`, `CODEX_SESSION_ID`, `CODEX_THREAD_ID`,
+`CODEX_TOOL_CALL_ID` and `CODEX_VERSION` so the share HTTP tests reach the server.
 `run-swift-ci.sh` pins an Xcode that may not be installed; then run
 `xcrun swift build` and `xcrun swift test` in `desktop/macos/Desktop` with the
 installed Xcode and record which one.
