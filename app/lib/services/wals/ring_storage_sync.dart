@@ -1042,7 +1042,7 @@ class RingStorageSyncImpl implements RingStorageSync {
       if (!stillEpoch()) return false;
     }
 
-    final firmware = _device?.firmwareRevision;
+    final firmware = RingProtocol.storageFirmwareVersion(_device?.firmwareRevision);
     final usesLegacyFraming = (firmware == '3.0.20' || firmware == '3.0.21') &&
         ringInfo.infoBytes == 31 &&
         ringInfo.contractVersion == 0 &&

@@ -26,6 +26,13 @@ import '../support/legacy_ring_model.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('CV1 build tags preserve legacy read protections', () {
+    expect(isLegacyRingFirmware('3.0.20+test'), isTrue);
+    expect(isLegacyRingFirmware('3.0.21+dev.2'), isTrue);
+    expect(isLegacyRingFirmware('3.0.26+stop2'), isFalse);
+    expect(isLegacyRingFirmware('3.0.21+'), isFalse);
+  });
+
   late SharedPreferences prefs;
   late LegacyRingBrownoutBackoff backoff;
   final t0 = DateTime.utc(2026, 12, 9, 12);

@@ -554,6 +554,12 @@ void main() {
       expect(WalSyncs.isRingBufferFirmware(resolved), isTrue);
     });
 
+    test('a tagged CV1 upgrade supersedes the old multi-file revision', () {
+      final resolved = WalSyncs.resolveDiscoveryFirmware('3.0.26+stop2', '3.0.19');
+      expect(resolved, '3.0.26+stop2');
+      expect(WalSyncs.isRingBufferFirmware(resolved), isTrue);
+    });
+
     test('older multi-file firmware still routes to storage', () {
       final resolved = WalSyncs.resolveDiscoveryFirmware('3.0.18', 'Unknown');
       expect(WalSyncs.isRingBufferFirmware(resolved), isFalse);

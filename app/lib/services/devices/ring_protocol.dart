@@ -58,9 +58,21 @@ class RingProtocol {
 
   static final _firmwarePattern = RegExp(r'^([0-9]+)\.([0-9]+)\.([0-9]+)$');
 
+  static final _buildTag = RegExp(r'^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*$');
+
+  /// dev_ota.py adds a build tag to the revision without changing storage behavior.
+  static String? storageFirmwareVersion(String? revision) {
+    if (revision == null) return null;
+    final plus = revision.indexOf('+');
+    if (plus < 0) return revision;
+    final tag = revision.substring(plus + 1);
+    if (tag.length > 32 || !_buildTag.hasMatch(tag)) return null;
+    return revision.substring(0, plus);
+  }
+
   /// Choose a storage protocol only after the device reports a valid revision.
   static DeviceStorageProtocol? storageProtocolForFirmware(String? version) {
-    final match = _firmwarePattern.firstMatch(version ?? '');
+    final match = _firmwarePattern.firstMatch(storageFirmwareVersion(version) ?? '');
     if (match == null) return null;
     final major = int.tryParse(match[1]!);
     final minor = int.tryParse(match[2]!);
