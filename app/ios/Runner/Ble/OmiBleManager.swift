@@ -2503,9 +2503,7 @@ extension OmiBleManager: CBPeripheralDelegate {
             return
         }
 
-        // Batch (offline) mode: store audio natively and skip the Dart forward so the
-        // Flutter engine stays idle. Returns true only for the configured audio
-        // characteristic while batch mode is on; everything else falls through.
+        // The native offline writer consumes only its configured audio characteristic.
         if OmiBatchAudioWriter.shared.handle(
             peripheralUuid: uuid,
             serviceUuid: serviceUuid,
@@ -2526,7 +2524,8 @@ extension OmiBleManager: CBPeripheralDelegate {
             return
         }
         let isAudio = route.isAudio || (charUuid == Self.plaudNotify && data.first == 2)
-        if isAudio && bleAudioBatchingEnabled {
+        let ringData = ringReadDiagnostics.isRingData(uuid, characteristic: charUuid, data: data)
+        if bleAudioBatchingEnabled && (isAudio || ringData) {
             beginPowerPolicies(for: peripheral, uuid: uuid)
             audioBatches.append(uuid, link: peripheral, stream: route.stream, value: data)
             return

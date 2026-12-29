@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:omi/backend/preferences.dart';
 import 'package:omi/backend/schema/bt_device/bt_device.dart';
+import 'package:omi/pages/capture/accessory_device_list.dart' show accessoryDeviceLabel;
 import 'package:omi/pages/capture/connect.dart';
 import 'package:omi/pages/conversations/on_the_way_page.dart';
 import 'package:omi/pages/settings/device/device_catching_up_card.dart';
@@ -19,6 +20,7 @@ import 'package:omi/pages/conversations/sync_pending_work.dart';
 import 'package:omi/pages/home/firmware_update.dart';
 import 'package:omi/pages/home/omiglass_ota_update.dart';
 import 'package:omi/pages/onboarding/interactive_device_onboarding/interactive_device_onboarding_wrapper.dart';
+import 'package:omi/pages/onboarding/variants/pocket/accessory_pairing_step.dart' show disconnectSavedDevice;
 import 'package:omi/pages/settings/device/device_control_sheets.dart';
 import 'package:omi/pages/settings/device/device_info_groups.dart';
 import 'package:omi/pages/settings/device/device_live_sections.dart';
@@ -129,12 +131,13 @@ class _DeviceSettingsState extends State<DeviceSettings> {
     final deviceProvider = context.read<DeviceProvider>();
     // BtDevice.empty() (id '') is the nothing-remembered sentinel, not a device to connect to.
     if (!deviceProvider.isConnected || (deviceProvider.pairedDevice?.id.isEmpty ?? true)) return;
-    final connection = await ServiceManager.instance().device.ensureConnection(deviceProvider.pairedDevice!.id);
+    final deviceId = deviceProvider.pairedDevice!.id;
+    final connection = await ServiceManager.instance().device.ensureConnection(deviceId);
     if (connection == null) return;
     final features = await connection.getFeatures();
     final ratio = (features & OmiFeatures.ledDimming) != 0 ? await connection.getLedDimRatio() : null;
     final gain = (features & OmiFeatures.micGain) != 0 ? await connection.getMicGain() : null;
-    if (!mounted) return;
+    if (!mounted || deviceProvider.connectedDevice?.id != deviceId) return;
     setState(() {
       _dimRatio = ratio?.toDouble();
       _micGain = gain?.toDouble();
@@ -347,12 +350,7 @@ class _DeviceSettingsState extends State<DeviceSettings> {
   Future<void> _disconnectDevice(DeviceProvider provider) async {
     final deviceId = provider.connectedDevice?.id ?? SharedPreferencesUtil().btDevice.id;
     if (deviceId.isEmpty) return;
-    provider.markDisconnectIntentional(deviceId);
-    try {
-      await ServiceManager.instance().device.disconnectDevice(deviceId, userInitiated: true);
-    } catch (_) {} // omi-ux-allow: silent-catch -- reconnect is already disarmed; the page shows Disconnected
-    provider.setIsConnected(false);
-    provider.updateConnectingStatus(false);
+    await disconnectSavedDevice(provider, deviceId);
     if (!mounted) return;
     OmiFeedback.info(context, context.l10n.disconnected);
   }
@@ -379,14 +377,13 @@ class _DeviceSettingsState extends State<DeviceSettings> {
 
   // Forget and unpair. Neither can be undone, so both confirm every time (ux-contract §4).
 
-  /// Forgets the active device and [deviceId] (the connected one, should it differ), in the saved
-  /// list as well: the pairing screen builds its rows from that list.
-  Future<void> _clearStoredDevice(String? deviceId) async {
+  String _displayedDeviceId(DeviceProvider provider) =>
+      provider.connectedDevice?.id ?? SharedPreferencesUtil().btDevice.id;
+
+  Future<void> _clearStoredDevice(String deviceId) async {
     final preferences = SharedPreferencesUtil();
-    for (final id in {preferences.btDevice.id, deviceId ?? ''}) {
-      await preferences.btDeviceForget(id);
-    }
-    preferences.deviceName = '';
+    await preferences.btDeviceForget(deviceId);
+    if (preferences.btDevice.id.isEmpty) preferences.deviceName = '';
   }
 
   void _leavePage() {
@@ -394,6 +391,7 @@ class _DeviceSettingsState extends State<DeviceSettings> {
   }
 
   Future<void> _forgetDevice(DeviceProvider provider) async {
+    final deviceId = _displayedDeviceId(provider);
     final l10n = context.l10n;
     final confirmed = await showOmiConfirm(
       context,
@@ -402,10 +400,7 @@ class _DeviceSettingsState extends State<DeviceSettings> {
       confirmLabel: l10n.forgetDevice,
       destructive: true,
     );
-    if (!confirmed) return;
-
-    // Read the id before the stored device is cleared.
-    final deviceId = provider.connectedDevice?.id ?? SharedPreferencesUtil().btDevice.id;
+    if (!confirmed || deviceId != _displayedDeviceId(provider)) return;
     if (deviceId.isNotEmpty) provider.markDisconnectIntentional(deviceId);
     await _clearStoredDevice(deviceId);
     // Fully tear down the connection, transport and native service.
@@ -418,6 +413,7 @@ class _DeviceSettingsState extends State<DeviceSettings> {
         Logger.debug('Forget device teardown failed: ${error.runtimeType}');
       }
     }
+    if (provider.connectedDevice != null && provider.connectedDevice?.id != deviceId) return;
     provider.setIsConnected(false);
     await provider.setConnectedDevice(null);
     provider.updateConnectingStatus(false);
@@ -428,6 +424,7 @@ class _DeviceSettingsState extends State<DeviceSettings> {
   }
 
   Future<void> _unpairLimitless(DeviceProvider provider) async {
+    final deviceId = _displayedDeviceId(provider);
     final l10n = context.l10n;
     final confirmed = await showOmiConfirm(
       context,
@@ -436,10 +433,10 @@ class _DeviceSettingsState extends State<DeviceSettings> {
       confirmLabel: l10n.unpair,
       destructive: true,
     );
-    if (!confirmed) return;
+    if (!confirmed || deviceId != _displayedDeviceId(provider)) return;
 
     final device = provider.connectedDevice;
-    await _clearStoredDevice(device?.id);
+    await _clearStoredDevice(deviceId);
     if (device != null) {
       provider.markDisconnectIntentional(device.id);
       final connection = await ServiceManager.instance().device.ensureConnection(device.id);
@@ -448,6 +445,7 @@ class _DeviceSettingsState extends State<DeviceSettings> {
         await connection.disconnect();
       }
     }
+    if (provider.connectedDevice != null && provider.connectedDevice?.id != deviceId) return;
     provider.setIsConnected(false);
     provider.setConnectedDevice(null);
     provider.updateConnectingStatus(false);
@@ -545,6 +543,14 @@ class _DeviceSettingsState extends State<DeviceSettings> {
     return OmiSettingsGroup(
       header: l10n.device,
       children: [
+        if (provider.isConnected && connected?.type == DeviceType.omi)
+          OmiSettingsRow(
+            key: const Key('choose_recording_device'),
+            leading: const FaIcon(FontAwesomeIcons.bluetooth),
+            title: l10n.pairingYourDevices,
+            value: accessoryDeviceLabel(connected!),
+            onTap: _openConnect,
+          ),
         // The interactive tutorial teaches CV1 button behaviour. DevKit, Glass and Neo share
         // DeviceType.omi, so gate on the GATT model as well.
         if (provider.supportsInteractiveTutorial)

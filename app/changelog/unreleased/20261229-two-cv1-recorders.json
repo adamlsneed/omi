@@ -1,0 +1,6 @@
+{
+  "change": "Switch between two saved Omi CV1s on iPhone and keep matching offline audio from uploading twice",
+  "platforms": [
+    "ios"
+  ]
+}

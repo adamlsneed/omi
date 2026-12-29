@@ -8,7 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:omi/backend/preferences.dart';
 import 'package:omi/backend/schema/bt_device/bt_device.dart';
 import 'package:omi/l10n/app_localizations.dart';
+import 'package:omi/pages/capture/accessory_connect_panel.dart';
 import 'package:omi/pages/home/device.dart';
+import 'package:omi/services/devices/accessory_setup.dart';
 import 'package:omi/pages/settings/device_settings.dart';
 import 'package:omi/providers/device_provider.dart';
 
@@ -78,6 +80,9 @@ class _StubDeviceProvider extends ChangeNotifier implements DeviceProvider {
     notifyListeners();
   }
 
+  @override
+  Future<void> setConnectedDevice(BtDevice? device) async {}
+
   final disconnectsMarked = <String>[];
   @override
   void markDisconnectIntentional(String deviceId) => disconnectsMarked.add(deviceId);
@@ -143,6 +148,74 @@ void main() {
     expect(find.text('Forget Device?'), findsNothing);
     expect(provider.setIsConnectedCalls, 0);
     expect(find.byType(DeviceSettings), findsOneWidget);
+  });
+
+  testWidgets('forgetting the displayed recorder leaves a different saved selection alone', (tester) async {
+    final first = BtDevice(id: 'record-1234', name: 'Omi', type: DeviceType.omi, rssi: -50);
+    final second = BtDevice(id: 'record-5678', name: 'Omi', type: DeviceType.omi, rssi: -60);
+    final prefs = SharedPreferencesUtil();
+    await prefs.btDeviceSet(first);
+    await prefs.btDeviceSet(second);
+    final provider = _StubDeviceProvider(connected: true, lastDevice: first);
+    addTearDown(provider.dispose);
+    await tester.pumpWidget(_app(provider, const DeviceSettings()));
+    final forget = find.byKey(const Key('forget_device_button'));
+    await _scrollTo(tester, forget);
+    await tester.tap(forget);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Forget Device').last);
+    await tester.pumpAndSettle();
+    expect(provider.disconnectsMarked, [first.id]);
+    expect(prefs.btDevice.id, second.id);
+    expect(prefs.btDevices.map((device) => device.id), [second.id]);
+  });
+
+  testWidgets('a busy iOS picker lets the user disconnect and retry without forgetting', (tester) async {
+    final first = BtDevice(id: 'record-1234', name: 'Omi', type: DeviceType.omi, rssi: -50);
+    await SharedPreferencesUtil().btDeviceSet(first);
+    final provider = _StubDeviceProvider(connected: true, lastDevice: first);
+    addTearDown(provider.dispose);
+    var picks = 0;
+    await tester.pumpWidget(_app(
+        provider,
+        Scaffold(
+            body: SingleChildScrollView(
+                child: AccessoryConnectPanel(
+          onConnected: () {},
+          devices: () async => [first],
+          nearby: (_) async => {},
+          pick: (_) async {
+            picks++;
+            return const AccessoryPick(AccessoryPickOutcome.failed, central: 'busy', refusal: 'central_alive');
+          },
+        )))));
+    await tester.pumpAndSettle();
+    final add = find.byKey(const Key('connect_accessory_add_device'));
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(provider.disconnectsMarked, isEmpty);
+    await tester.tap(find.byKey(const Key('disconnect_for_pairing')));
+    await tester.pumpAndSettle();
+    expect(provider.disconnectsMarked, [first.id]);
+    expect(SharedPreferencesUtil().btDevice.id, first.id);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(picks, 2);
+  });
+
+  testWidgets('a connected Omi links to the device picker with its distinguishing ID', (tester) async {
+    final provider = _StubDeviceProvider(
+      connected: true,
+      lastDevice: BtDevice(id: 'pendant-DEA5', name: 'Omi', type: DeviceType.omi, rssi: -60),
+    );
+    addTearDown(provider.dispose);
+    await tester.pumpWidget(_app(provider, const DeviceSettings()));
+    final choose = find.byKey(const Key('choose_recording_device'));
+    await _scrollTo(tester, choose);
+    expect(choose.hitTestable(), findsOneWidget);
+    expect(find.descendant(of: choose, matching: find.text('Your devices')), findsOneWidget);
+    expect(find.descendant(of: choose, matching: find.text('Omi · DEA5')), findsOneWidget);
+    expect(provider.disconnectsMarked, isEmpty);
   });
 
   testWidgets('Disconnect Device drops the link without asking, and keeps the device', (tester) async {

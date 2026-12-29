@@ -1,14 +1,15 @@
-# Omi progress, 2026-12-22
+# Omi progress, 2026-12-29
 
 ## Done
-- Merged BasedHardware fcfadfea0d in fork PR #186 at d665f2fee8. All 372 preflight checks passed. Sunday updates automatically recheck inherited findings.
-- Published and verified notarized desktop 0.1.24, Homebrew and Sparkle. Omi Dev runs the merged source and resumed capture. iPhone 1.0.543 (1011) installed and verified running.
+- Added CV1 switching, independent transfer and upload tracking, and on-phone matching for overlapping offline audio. Held matches remain in Local Recordings. Reduced iOS bridge calls and packet copying.
+- Verified the picker with two simulated CV1s and tested independent Opus encodes. Mac Nano's local Codex and Claude configs no longer require a missing PR body file.
 
 ## In progress
-- Signed Watch 1011 is included on the phone. Adam can install it from the phone. Physical installation, recording and background Idea and Task saves remain unverified.
+- Changes are on codex/two-recorders, separate from the unfinished upstream sync in .worktrees/sync-20261227. Simulator screenshots and parser timings are in /Users/adam/dev/omi-artifacts/two-recorders-20261229.
 
 ## Next
-- Compare new upstream source with the release and device receipts in /Users/adam/dev/omi-artifacts/sync-20261222/OUTCOME.md. Use build 1012 for the next mobile update.
+- Verify both physical CV1s on iPhone, including interrupted transfers, overlapping and distinct conversations, upload completion and sustained speed. Preserve existing phone data.
+- Resume the separate December 27 sync from /Users/adam/dev/omi-artifacts/sync-20261227/OUTCOME.md.
 
 ## Blockers
-- Watch rejected direct Bluetooth verification (1035). The Mac agent dependency audit reported 17 findings, including two critical. Review the proposed major dependency upgrade separately.
+- No physical two-recorder test or phone rollout yet. The December 27 sync has independent CI budget, signing and device blockers.

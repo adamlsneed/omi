@@ -535,9 +535,9 @@ int _compareSyncPriority(
   return byStart != 0 ? byStart : aIndex.compareTo(bIndex);
 }
 
-typedef _BatchKey = (String?, String?, bool);
+typedef _BatchKey = (String, String?, String?, bool);
 
-_BatchKey _batchKey(Wal wal) => (wal.conversationId, wal.recordingSessionId, wal.recoveredMobileBatchHold);
+_BatchKey _batchKey(Wal wal) => (wal.device, wal.conversationId, wal.recordingSessionId, wal.recoveredMobileBatchHold);
 
 class _DrainRow {
   _DrainRow(this.wal, this.index, int now)

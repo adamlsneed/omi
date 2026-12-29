@@ -74,6 +74,7 @@ class SavedPendantReconnect {
   final List<String> _retiring = [];
   Future<void>? _refresh;
   String? _ownedTarget;
+  bool owns(String id) => _active && _ownedTarget == id;
   int? _runningGeneration;
   bool get _running => _runningGeneration == _generation;
   // Completes when the running attempt ends, so a second request waits for its outcome.

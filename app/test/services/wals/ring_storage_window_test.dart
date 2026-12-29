@@ -264,6 +264,43 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  test('switch during read admission cannot transfer B into A or advance either recorder', () async {
+    card.writeSeq = 8;
+    final transfer = sync.syncAll();
+    sync.setDevice(BtDevice(id: 'second', name: 'Fixture', type: DeviceType.omi, rssi: -40));
+    await transfer;
+    expect(card.requests, isEmpty);
+    expect(card.advances, isEmpty);
+    expect(local.added, isEmpty);
+    expect(wal.status, WalStatus.miss);
+  });
+
+  test('two same-model recorders keep identical timestamps and sequence ranges separate', () async {
+    card.writeSeq = 8;
+    await sync.syncWal(wal: wal);
+    final second = _Card(writeSeq: 8);
+    addTearDown(second.close);
+    sync
+      ..setDevice(BtDevice(id: 'second', name: 'Fixture', type: DeviceType.omi, rssi: -40))
+      ..testConnection = second;
+    await expectLater(sync.syncWal(wal: wal), throwsStateError);
+    expect(second.requests, isEmpty);
+    final other = Wal(
+        timerStart: wal.timerStart,
+        codec: wal.codec,
+        seconds: wal.seconds,
+        status: WalStatus.miss,
+        storage: WalStorage.sdcard,
+        device: 'second');
+    await sync.syncWal(wal: other);
+    expect(card.advances, [8]);
+    expect(second.advances, [8]);
+    expect(local.added.map((w) => w.device), ['fixture', 'second']);
+    expect(local.added.first.timerStart, local.added.last.timerStart);
+    expect(local.added.first.filePath, isNot(local.added.last.filePath));
+    expect(local.added.first.id, isNot(local.added.last.id));
+  });
+
   test('never requests an unbounded READ; drains every bounded window before marking the whole WAL synced', () async {
     final statusesAtAck = <WalStatus>[];
     card.beforeAck = (_) async {
