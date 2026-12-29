@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "images": [
+    {
+      "file": "001-mobile-ios-shortcut.png",
+      "platform": "mobile-ios",
+      "description": "Device Settings shows the connected CV1 and its Bluetooth ID suffix.",
+      "captured_by": "agent",
+      "source": "visual-audit"
+    },
+    {
+      "file": "002-mobile-ios-picker.png",
+      "platform": "mobile-ios",
+      "description": "Two same-name simulated CV1s with distinct ID suffixes and a current device indicator.",
+      "captured_by": "agent",
+      "source": "visual-audit"
+    }
+  ]
+}
