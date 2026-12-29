@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -16,6 +18,38 @@ void main() {
   });
 
   group('multi-device saved devices', () {
+    for (final setter in [false, true]) {
+      test('adding a same-name Omi preserves a legacy pairing (setter: $setter)', () async {
+        final first = _device(id: 'AA:AA:AA:AA:AA:01', name: 'Omi');
+        final second = _device(id: 'AA:AA:AA:AA:AA:02', name: 'Omi');
+        final prefs = SharedPreferencesUtil();
+        await prefs.saveString('btDevice', jsonEncode(first.toJson()));
+        if (setter) {
+          prefs.btDevice = second;
+        } else {
+          await prefs.btDeviceSet(second);
+        }
+        expect(prefs.btDevices.map((d) => d.id), [first.id, second.id]);
+        expect(prefs.btDevice.id, second.id);
+        await prefs.btDeviceSet(first.copyWith(id: first.id.toLowerCase()));
+        expect(prefs.btDevices, hasLength(2));
+        expect(prefs.btDevice.id.toUpperCase(), first.id);
+        await prefs.btDeviceForget(first.id);
+        expect(prefs.btDevices.single.id, second.id);
+      });
+    }
+
+    test('rapid selections cannot republish an older device after the latest choice', () async {
+      final prefs = SharedPreferencesUtil();
+      final a = _device(id: 'A', name: 'Omi');
+      final b = _device(id: 'B', name: 'Omi');
+      final pending = prefs.btDeviceSet(a);
+      prefs.btDevice = b;
+      await pending;
+      expect(prefs.btDevice.id, b.id);
+      expect(prefs.btDevices.map((d) => d.id), [a.id, b.id]);
+    });
+
     test('btDeviceSet appends unique saved devices without dropping the active device', () async {
       final first = _device(id: 'AA:AA:AA:AA:AA:01', name: 'Omi One');
       final second = _device(id: 'AA:AA:AA:AA:AA:02', name: 'Omi Two', rssi: -40);

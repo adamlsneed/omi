@@ -14,6 +14,7 @@ import 'package:omi/backend/schema/bt_device/bt_device.dart';
 import 'package:omi/gen/pigeon_communicator.g.dart';
 import 'package:omi/providers/device_provider.dart';
 import 'package:omi/providers/native_link_reconciler.dart';
+import 'package:omi/providers/onboarding_provider.dart';
 import 'package:omi/services/bridges/ble_bridge.dart';
 import 'package:omi/services/devices.dart';
 import 'package:omi/services/devices/accessory_setup.dart';
@@ -768,6 +769,49 @@ void main() {
     BtDevice device(String id) =>
         BtDevice(id: id, name: 'Omi', type: DeviceType.omi, rssi: -60, locator: DeviceLocator.bluetooth(deviceId: id));
     List<String> manualDisconnects() => prefs.getStringList('manualBleDisconnects');
+
+    test('switch between two same-name recorders, including a late disconnect from the retired one', () async {
+      final service = ServiceManager.instance().device;
+      final provider = DeviceProvider();
+      final pairing = OnboardingProvider()..setDeviceProvider(provider);
+      linkUp = true;
+      handle('manageDevice', (args) {
+        scheduleMicrotask(() => BleBridge.instance.onDeviceReady(args.first! as String, _services));
+        return null;
+      });
+      try {
+        await prefs.btDeviceSet(device(_deviceId));
+        final ready = Completer<void>();
+        provider.onDeviceConnected = (_) {
+          if (!ready.isCompleted) ready.complete();
+        };
+        await provider.initiateConnection('HomePageWrapper', boundDeviceOnly: true);
+        await ready.future.timeout(const Duration(seconds: 5));
+        expect(provider.connectedDevice?.id, _deviceId);
+        for (final id in [other, _deviceId]) {
+          final old = provider.connectedDevice!.id;
+          void lateDisconnect() {
+            if (provider.connectedDevice?.id != id) return;
+            provider.removeListener(lateDisconnect);
+            provider.onDeviceConnectionStateChanged(old, DeviceConnectionState.disconnected);
+          }
+
+          provider.addListener(lateDisconnect);
+          expect(await pairing.connectAuthorizedDevice(device(id)).timeout(const Duration(seconds: 8)), isTrue);
+          expect(provider.isConnected, isTrue);
+          expect(provider.connectedDevice?.id, id);
+          expect(prefs.btDevice.id, id);
+          expect(prefs.btDevices.map((d) => d.id), containsAll([_deviceId, other]));
+          expect(service.connectionFor(old), isNull);
+          expect(ServiceManager.instance().wal.getSyncs().attachedDeviceId, id);
+        }
+      } finally {
+        pairing.dispose();
+        provider.dispose();
+        await service.forgetDevice(other);
+        BleBridge.instance.clearPeripheralForTesting(other);
+      }
+    });
 
     /// Taps Connect for the saved [_deviceId], both devices disconnected by hand, and leaves the picker open.
     void tapConnect(void Function(FakeAsync async, DeviceProvider provider) body) {

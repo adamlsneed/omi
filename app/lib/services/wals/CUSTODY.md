@@ -27,8 +27,16 @@ after `ensureStorageAdmission`. None of them uploads, polls or deletes on its ow
 | Producer | Files | Upload policy | Binding |
 |---|---|---|---|
 | Live safety copy | frames from the capture session | auto | `recordingSessionId` stamped at creation |
-| Pendant ring / multi-file / SD / flash drains | chunks written by `persistDeviceChunk` | auto | server binds by time and device |
+| Pendant ring / multi-file / SD / flash drains | chunks written by `persistDeviceChunk` | auto except matching CV1 copies below | server binds by time and device |
 | Native recordings (`native_recording_intake.dart`) | `audio_omibatch*` files written by iOS/Android native code | see below | see below |
+
+When two CV1s record offline, each ring keeps its own sequence proofs. On import,
+`cv1_audio_overlap.dart` compares overlapping, reliably timed Opus audio against the
+same account's local files from a different device. A second copy goes to Local Recordings
+(`holdForUser`) only for whole records covered by matching frequency-band energy and
+waveform checks. It can still be submitted manually. Uncertain or unavailable comparisons
+leave normal processing in place. A match never substitutes for a durable file, an index
+entry or an acknowledgement on either recorder.
 
 LittleFS multi-file sync uses a temporary packet spool while its durable WAL writer runs. It
 reserves the maximum remaining spool bytes through the same disk-admission gate before requesting

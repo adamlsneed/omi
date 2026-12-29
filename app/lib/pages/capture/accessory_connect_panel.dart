@@ -14,6 +14,7 @@ import 'package:omi/pages/onboarding/variants/pocket/accessory_pairing_step.dart
     show
         AccessoryClosedChecklist,
         accessoryClosedChecks,
+        disconnectSavedDevice,
         accessoryPairingFailureText,
         releaseAccessory,
         removeAccessoryDevice;
@@ -97,11 +98,14 @@ class _AccessoryConnectPanelState extends State<AccessoryConnectPanel> with Widg
     skipKnown: _savedDeviceIds(),
     current: _currentDeviceId(),
     onListedConnect: (outcome) => const TypedEvents().emit(ConnectAccessoryListedDevice(outcome: outcome)),
-    onPick: (pick) =>
-        PlatformManager.instance.analytics.track('Connect Accessory Picker', properties: accessoryPickAnalytics(pick)),
+    onPick: (pick) {
+      _blockedByLink = pick.central == 'busy' && pick.refusal == 'central_alive';
+      PlatformManager.instance.analytics.track('Connect Accessory Picker', properties: accessoryPickAnalytics(pick));
+    },
   )..addListener(_onFlow);
   StreamSubscription<AccessoryEvent>? _events;
   bool _left = false;
+  bool _blockedByLink = false;
   bool _reportedSavedAuthorization = false;
 
   Future<List<BtDevice>> _loadAuthorizedDevices() {
@@ -211,6 +215,8 @@ class _AccessoryConnectPanelState extends State<AccessoryConnectPanel> with Widg
     final connected = phase == AccessoryPairingPhase.connected;
     final listing = _flow.choices.isNotEmpty && !connected;
     final status = _status(context, listing: listing);
+    final linked = _blockedByLink && phase == AccessoryPairingPhase.failed ? context.watch<DeviceProvider?>() : null;
+    final linkedId = linked?.connectedDevice?.id;
     final retrySame = _flow.canRetrySame && !listing;
     final closed = phase == AccessoryPairingPhase.cancelled && !listing;
     return Padding(
@@ -274,6 +280,15 @@ class _AccessoryConnectPanelState extends State<AccessoryConnectPanel> with Widg
                       label: _flow.onListedDevice ? l10n.pairingStopConnecting : l10n.pairingChooseDifferentDevice,
                       expand: true,
                       onPressed: () => unawaited(_flow.chooseDifferent()),
+                    ),
+                    const SizedBox(height: OmiSpacing.xxs),
+                  ],
+                  if (linked != null && linked.isConnected && linkedId != null) ...[
+                    OmiButton.secondary(
+                      key: const Key('disconnect_for_pairing'),
+                      label: l10n.disconnectDevice,
+                      expand: true,
+                      onPressed: () => disconnectSavedDevice(linked, linkedId),
                     ),
                     const SizedBox(height: OmiSpacing.xxs),
                   ],

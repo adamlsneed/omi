@@ -278,6 +278,7 @@ class DeviceProvider extends ChangeNotifier implements IDeviceServiceSubsciption
   Timer? _deviceHealthTimer;
   bool _isDisposed = false;
   final Debouncer _disconnectDebouncer = Debouncer(delay: const Duration(milliseconds: 500));
+  String? _pendingConnectId;
   final Debouncer _connectDebouncer = Debouncer(delay: const Duration(milliseconds: 100));
 
   void Function(BtDevice device)? onDeviceConnected;
@@ -419,7 +420,6 @@ class DeviceProvider extends ChangeNotifier implements IDeviceServiceSubsciption
     _latestStableFirmwareVersion = '';
     _latestStableFirmwareMinVersion = '';
     _latestOmiGlassFirmwareDetails = {};
-    _ringStatus = null;
     _resetOfflineStorageCapability();
     isConnecting = false;
     _detachAccountOwnedDeviceBindings();
@@ -605,7 +605,7 @@ class DeviceProvider extends ChangeNotifier implements IDeviceServiceSubsciption
 
     final pairedDevicesKey = 'pairedDeviceIds:$uid';
     final pairedDeviceIds = preferences.getStringList(pairedDevicesKey);
-    if (pairedDeviceIds.contains(deviceId)) return null;
+    if (pairedDeviceIds.any((id) => id.toUpperCase() == deviceId.toUpperCase())) return null;
 
     final firstPairedAtKey = 'firstPairedAt:$uid';
     var firstPairedAt = preferences.getString(firstPairedAtKey);
@@ -1604,32 +1604,23 @@ class DeviceProvider extends ChangeNotifier implements IDeviceServiceSubsciption
     }
     updateConnectingStatus(false);
     await captureProvider?.streamDeviceRecording(device: normalizedDevice);
-    if (!_isCurrent(generation)) return;
+    if (!_isCurrent(generation) || !_isCurrentDeviceSession(connectionSession)) return;
 
     await getDeviceInfo();
-    if (!_isCurrent(generation)) return;
+    if (!_isCurrent(generation) || !_isCurrentDeviceSession(connectionSession)) return;
     if (_readoptPairMovedOn(device.id)) {
       Logger.debug('Discarding readoption of ${device.id}: pairing moved on before final publication');
       return;
     }
     SharedPreferencesUtil().deviceName = device.name;
 
-    // getDeviceInfo() may have reclassified the discovery object — an Omi-typed
-    // Glass unit becomes DeviceType.openglass once hasImageStream is read. Push
-    // the capability-normalized paired device so consumers of the recording
-    // device (e.g. the Omi button-actions gate) see the same identity as
-    // pairedDevice instead of the raw advertising-time object.
+    // Publish the normalized type, including Glass units initially discovered as Omi.
     final normalizedPairedDevice = pairedDevice ?? normalizedDevice;
     if (captureProvider != null) {
       captureProvider?.updateRecordingDevice(normalizedPairedDevice);
     }
 
-    // Wals — pass the firmware resolved by getDeviceInfo() above so background
-    // discovery routes ring-buffer devices correctly; `device` here is the raw
-    // connect object whose firmwareRevision is often still 'Unknown'.
-    // Use the admitted connect token, never a fresh `_sessionGeneration` read:
-    // recapturing here would attach WAL drain and wake the coordinator into
-    // the session that replaced this connect.
+    // Route storage using resolved firmware and the original connect generation.
     if (!_isCurrent(generation) || _admittedConnectGeneration != generation) return;
     final syncs = ServiceManager.instance().wal.getSyncs();
     syncs.setDevice(device, firmwareVersion: currentFirmwareVersion);
@@ -1666,7 +1657,8 @@ class DeviceProvider extends ChangeNotifier implements IDeviceServiceSubsciption
   }
 
   Future<void> _checkAndStartAutoSync(BtDevice device, int generation) async {
-    if (!_isCurrent(generation)) return;
+    final session = _batterySession;
+    if (!_isCurrentBatterySession(generation, session, device.id)) return;
     try {
       // Use firmware version as the reliable signal for multi-file support
       // Read from pairedDevice which has firmwareRevision populated by getDeviceInfo()
@@ -1680,7 +1672,7 @@ class DeviceProvider extends ChangeNotifier implements IDeviceServiceSubsciption
       if (!supportsMultiFileSync) return;
 
       var connection = await ServiceManager.instance().device.ensureConnection(device.id);
-      if (!_isCurrent(generation)) return;
+      if (!_isCurrentBatterySession(generation, session, device.id)) return;
       if (connection == null) return;
 
       // fw >= 3.0.20 speaks the ring-buffer protocol; auto-detect via the 16-byte
@@ -1688,7 +1680,7 @@ class DeviceProvider extends ChangeNotifier implements IDeviceServiceSubsciption
       // ring firmware no longer serves).
       if (protocol == DeviceStorageProtocol.ringBuffer) {
         final ringStatus = await connection.getRingStatus();
-        if (!_isCurrent(generation)) return;
+        if (!_isCurrentBatterySession(generation, session, device.id)) return;
         final info = connection.lastRingInfo;
         final coherent = _coherentRingStatus(ringStatus, info);
         if (coherent != null) {
@@ -1705,13 +1697,13 @@ class DeviceProvider extends ChangeNotifier implements IDeviceServiceSubsciption
       }
 
       final status = await connection.getStorageFileStats();
-      if (!_isCurrent(generation)) return;
+      if (!_isCurrentBatterySession(generation, session, device.id)) return;
       if (status == null || status.fileCount == 0) return;
 
       Logger.debug('DeviceProvider: Auto-sync detected ${status.fileCount} files (${status.totalUsedBytes} bytes)');
       onOfflineDataDetected?.call(device, status.fileCount, status.totalUsedBytes);
     } catch (e) {
-      if (!_isCurrent(generation)) return;
+      if (!_isCurrentBatterySession(generation, session, device.id)) return;
       Logger.debug('DeviceProvider: Auto-sync check failed: $e');
     }
   }
@@ -1721,18 +1713,19 @@ class DeviceProvider extends ChangeNotifier implements IDeviceServiceSubsciption
   /// when there's no active connection. Safe to call from UI (e.g. on page open).
   Future<void> refreshRingStorageStatus() async {
     final generation = _sessionGeneration;
+    final session = _batterySession;
     try {
       final fwVersion = pairedDevice?.firmwareRevision ?? connectedDevice?.firmwareRevision;
       if (!WalSyncs.isRingBufferFirmware(fwVersion)) return;
       final deviceId = pairedDevice?.id ?? connectedDevice?.id;
       if (deviceId == null) return;
       final connection = await ServiceManager.instance().device.ensureConnection(deviceId);
-      if (!_isCurrent(generation)) return;
+      if (!_isCurrentBatterySession(generation, session, deviceId)) return;
       if (connection == null) return;
       final info = await connection.getRingInfo();
-      if (!_isCurrent(generation)) return;
+      if (!_isCurrentBatterySession(generation, session, deviceId)) return;
       final status = await connection.getRingStatus();
-      if (!_isCurrent(generation)) return;
+      if (!_isCurrentBatterySession(generation, session, deviceId)) return;
       final coherent = _coherentRingStatus(status, info ?? connection.lastRingInfo);
       if (coherent != null) {
         _ringStatus = coherent;
@@ -2048,6 +2041,7 @@ class DeviceProvider extends ChangeNotifier implements IDeviceServiceSubsciption
   }
 
   void _resetOfflineStorageCapability() {
+    _ringStatus = null;
     _offlineStorageCheck = null;
     _offlineStorageCapability = OfflineStorageCapability.unverified;
   }
@@ -2090,6 +2084,7 @@ class DeviceProvider extends ChangeNotifier implements IDeviceServiceSubsciption
     if (_isDisposed) return;
     _readoptExpectedPair = deviceId;
     final generation = _sessionGeneration;
+    _pendingConnectId = deviceId;
     _disconnectDebouncer.cancel();
     _connectDebouncer.run(() {
       if (!_isCurrent(generation)) return;
@@ -2112,6 +2107,7 @@ class DeviceProvider extends ChangeNotifier implements IDeviceServiceSubsciption
     final generation = _sessionGeneration;
     switch (state) {
       case DeviceConnectionState.connected:
+        _pendingConnectId = deviceId;
         _disconnectDebouncer.cancel();
         _connectDebouncer.run(() {
           if (!_isCurrent(generation)) return;
@@ -2121,9 +2117,7 @@ class DeviceProvider extends ChangeNotifier implements IDeviceServiceSubsciption
       case DeviceConnectionState.connecting:
         break;
       case DeviceConnectionState.disconnected:
-        _connectDebouncer.cancel();
-        // Check if this is the paired device or currently connected device
-        // Coz connectedDevice and pairedDevice are the same but connectedDevice becomes null after disconnect
+        if (_pendingConnectId == deviceId) _connectDebouncer.cancel();
         if (deviceId == connectedDevice?.id || deviceId == pairedDevice?.id) {
           // Capture sees the loss before a sub-500ms reconnect can cancel the
           // UI debounce. Native published its reason before this callback.
@@ -2133,7 +2127,7 @@ class DeviceProvider extends ChangeNotifier implements IDeviceServiceSubsciption
           _resetOfflineStorageCapability();
           notifyListeners();
           _disconnectDebouncer.run(() {
-            if (!_isCurrent(generation)) return;
+            if (!_isCurrent(generation) || (connectedDevice ?? pairedDevice)?.id != deviceId) return;
             onDeviceDisconnected(captureLinkAlreadyHandled: true);
           });
         }

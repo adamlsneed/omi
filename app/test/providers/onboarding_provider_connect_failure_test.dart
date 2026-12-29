@@ -54,6 +54,23 @@ void main() {
       expect(provider.error, 'DEVICE_CONNECT_FAILED');
     });
 
+    test('failed second pairing leaves the first Omi connected and selected', () async {
+      final current = _device(id: 'AA:BB:CC:DD:EE:01', name: 'Omi');
+      final provider = DeviceProvider()
+        ..connectedDevice = current
+        ..pairedDevice = current
+        ..setIsConnected(true);
+      final pairing = OnboardingProvider()..setDeviceProvider(provider);
+      addTearDown(provider.dispose);
+      addTearDown(pairing.dispose);
+      await SharedPreferencesUtil().btDeviceSet(current);
+      await pairing.handleTap(device: _device(id: 'AA:BB:CC:DD:EE:02', name: 'Omi'), isFromOnboarding: false);
+      expect(pairing.error, 'DEVICE_CONNECT_FAILED');
+      expect(provider.isConnected, isTrue);
+      expect(provider.connectedDevice?.id, current.id);
+      expect(SharedPreferencesUtil().btDevice.id, current.id);
+    });
+
     test('a connect the pairing screen stopped ends quietly and can be tapped again', () async {
       final provider = OnboardingProvider();
       provider.deviceProvider = DeviceProvider();

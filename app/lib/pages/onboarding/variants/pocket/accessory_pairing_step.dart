@@ -392,10 +392,21 @@ Future<bool> removeAccessoryDevice(
     await (forgetDevice ?? ServiceManager.instance().device.forgetDevice)(device.id)
         .timeout(const Duration(seconds: 10));
   } catch (_) {} // omi-ux-allow: silent-catch -- the accessory is already removed; this only stops reconnecting
-  if (active) {
-    provider!.setIsConnected(false);
+  if (active && provider!.connectedDevice?.id.toUpperCase() == device.id.toUpperCase()) {
+    provider.setIsConnected(false);
     await provider.setConnectedDevice(null);
     provider.updateConnectingStatus(false);
   }
   return true;
+}
+
+/// Stops reconnecting without removing the saved device or its iOS authorization.
+Future<void> disconnectSavedDevice(DeviceProvider provider, String deviceId) async {
+  provider.markDisconnectIntentional(deviceId);
+  try {
+    await ServiceManager.instance().device.disconnectDevice(deviceId, userInitiated: true);
+  } catch (_) {} // omi-ux-allow: silent-catch -- reconnect is already disarmed; the page shows Disconnected
+  if (provider.connectedDevice != null && provider.connectedDevice?.id != deviceId) return;
+  provider.setIsConnected(false);
+  provider.updateConnectingStatus(false);
 }

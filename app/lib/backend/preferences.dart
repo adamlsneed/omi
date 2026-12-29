@@ -606,17 +606,15 @@ class SharedPreferencesUtil {
 
   //-------------------------------- Device ----------------------------------//
 
-  set btDevice(BtDevice value) {
-    saveString('btDevice', jsonEncode(value.toJson()));
-    if (value.id.isNotEmpty) {
-      final devices = _upsertBtDevice(value);
-      saveStringList('btDevices', devices.map((device) => jsonEncode(device.toJson())).toList());
-    }
-  }
+  set btDevice(BtDevice value) => unawaited(btDeviceSet(value));
 
   Future<void> btDeviceSet(BtDevice value) async {
-    await saveString('btDevice', jsonEncode(value.toJson()));
-    await btDeviceAdd(value);
+    // Include the legacy active-only pairing before publishing its replacement.
+    // Queue both writes before yielding so a subsequent selection always wins.
+    await Future.wait([
+      if (value.id.isNotEmpty) _saveBtDevices(_upsertBtDevice(value)),
+      saveString('btDevice', jsonEncode(value.toJson())),
+    ]);
   }
 
   BtDevice get btDevice {
@@ -774,7 +772,8 @@ class SharedPreferencesUtil {
         final decoded = jsonDecode(encodedDevice);
         if (decoded is Map<String, dynamic>) {
           final device = BtDevice.fromJson(decoded);
-          if (device.id.isNotEmpty && !devices.any((savedDevice) => savedDevice.id == device.id)) {
+          if (device.id.isNotEmpty &&
+              !devices.any((savedDevice) => savedDevice.id.toUpperCase() == device.id.toUpperCase())) {
             devices.add(device);
           } else if (device.id.isEmpty) {
             invalid = true;
@@ -793,7 +792,7 @@ class SharedPreferencesUtil {
     }
 
     final legacyDevice = btDevice;
-    if (devices.isEmpty && legacyDevice.id.isNotEmpty) {
+    if (legacyDevice.id.isNotEmpty && !devices.any((d) => d.id.toUpperCase() == legacyDevice.id.toUpperCase())) {
       devices.add(legacyDevice);
     }
     return devices;
@@ -801,9 +800,7 @@ class SharedPreferencesUtil {
 
   Future<void> btDeviceAdd(BtDevice value) async {
     if (value.id.isEmpty) return;
-    final devices = _upsertBtDevice(value);
-    await _saveBtDevices(devices);
-    await saveString('btDevice', jsonEncode(value.toJson()));
+    await btDeviceSet(value);
   }
 
   /// Forgets a device: drops [id] from the saved list and clears the active device when it is [id].
@@ -814,13 +811,14 @@ class SharedPreferencesUtil {
     bool matches(BtDevice device) => device.id.toUpperCase() == id.toUpperCase();
     // Read the list first: an install from before the list existed has only the active entry.
     final remaining = btDevices.where((device) => !matches(device)).toList();
+    final save = _saveBtDevices(remaining);
     if (matches(btDevice)) {
       final removal = _preferences?.remove('btDevice');
       _deviceChanges.add(null);
       _noteAccountBtDevice('btDevice');
       await removal;
     }
-    await _saveBtDevices(remaining);
+    await save;
   }
 
   Future<void> _saveBtDevices(List<BtDevice> devices) =>
@@ -828,7 +826,7 @@ class SharedPreferencesUtil {
 
   List<BtDevice> _upsertBtDevice(BtDevice value) {
     final devices = btDevices;
-    final index = devices.indexWhere((device) => device.id == value.id);
+    final index = devices.indexWhere((device) => device.id.toUpperCase() == value.id.toUpperCase());
     if (index >= 0) {
       devices[index] = value;
     } else {

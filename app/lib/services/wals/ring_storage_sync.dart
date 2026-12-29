@@ -31,6 +31,7 @@ import 'package:omi/services/wals/recording_transfer_coordinator.dart';
 import 'package:omi/services/wals/ring_drain_policy.dart' show waitForRingRead, decodeCustodyRingAudio;
 import 'package:omi/services/wals/wal.dart';
 import 'package:omi/services/wals/device_capture_clock.dart';
+import 'package:omi/services/wals/cv1_audio_overlap.dart';
 import 'package:omi/services/wals/wal_interfaces.dart';
 import 'package:omi/utils/wal_file_manager.dart';
 
@@ -772,16 +773,11 @@ class RingStorageSyncImpl implements RingStorageSync {
   @override
   Future<SyncLocalFilesResponse?> syncAll({IWalSyncProgressListener? progress, bool manual = false}) async {
     if (ringDrainRecoveryEnabled && _isSyncing) return null;
-    if (_device == null) {
-      Logger.debug('RingStorageSync.syncAll: _device is null');
-      return null;
-    }
+    if (_device == null) return null;
 
     final wals = _wals.where((w) => w.status == WalStatus.miss && w.storage == WalStorage.sdcard).toList();
-    if (wals.isEmpty || !await _legacyBackoffAdmits(manual)) return null;
+    if (wals.isEmpty || !await _admitRead(wals.first, manual)) return null;
 
-    _resetSyncState();
-    _isSyncing = true;
     if (independentDiscovery) listener.onWalUpdated();
     DebugLogManager.logInfo('RingStorageSync: Starting sync');
 
@@ -834,9 +830,7 @@ class RingStorageSyncImpl implements RingStorageSync {
   @override
   Future<SyncLocalFilesResponse?> syncWal({required Wal wal, IWalSyncProgressListener? progress}) async {
     if (ringDrainRecoveryEnabled && _isSyncing) throw StateError('Ring read already in progress');
-    await _legacyBackoffAdmits(true);
-    _resetSyncState();
-    _isSyncing = true;
+    if (!await _admitRead(wal, true)) throw StateError('Device recording list changed; refresh and try again');
     // A recording page can hold a Wal from before setDevice() rebuilt the list,
     // so mark the listed instance the sync UI reads.
     final walToSync = _wals.where((w) => w.storage == wal.storage && w.id == wal.id).firstOrNull ?? wal;
@@ -873,10 +867,12 @@ class RingStorageSyncImpl implements RingStorageSync {
     return SyncLocalFilesResponse(newConversationIds: [], updatedConversationIds: []);
   }
 
-  Future<bool> _legacyBackoffAdmits(bool manual) async {
+  Future<bool> _admitRead(Wal wal, bool manual) async {
     final device = _device;
-    if (device == null) return false;
-    return LegacyRingBrownoutBackoff.shared.admitRead(
+    if (device == null || wal.device != device.id) return false;
+    final generation = _discoveryGeneration;
+    final session = _localSync?.sessionGeneration;
+    final admitted = await LegacyRingBrownoutBackoff.shared.admitRead(
         deviceId: device.id,
         firmware: device.firmwareRevision,
         manual: manual,
@@ -887,12 +883,19 @@ class RingStorageSyncImpl implements RingStorageSync {
                   ServiceManager.instance().device.ensureConnection(device.id));
           return c is OmiDeviceConnection ? c.lastChargingStatus ?? await c.readChargingStatus() : null;
         });
+    if (!admitted || _isSyncing || generation != _discoveryGeneration || session != _localSync?.sessionGeneration) {
+      return false;
+    }
+    _resetSyncState();
+    _isSyncing = true;
+    return true;
   }
 
   /// Pull the unread ring contents from the device, parse opus frames, register
   /// chunks with LocalWalSync, and advance the ring past what was stored.
   /// Returns true if everything unread when the pass began was dealt with.
   Future<bool> _syncRing(Wal wal, {IWalSyncProgressListener? progress, required bool manual}) async {
+    if (_isCancelled || _device?.id != wal.device) return false;
     if (!ringDrainRecoveryEnabled) return _readRing(wal, progress: progress, manual: manual);
     final deviceId = _device?.id;
     if (deviceId == null || _readOwners.containsKey(deviceId)) return false;
@@ -1427,10 +1430,7 @@ class RingStorageSyncImpl implements RingStorageSync {
     DateTime lastProgressUpdate = DateTime.now();
     const progressInterval = Duration(milliseconds: 200);
 
-    // Independent from radio DATA/DONE. Once storage work is outstanding,
-    // only a completed queue operation / indexed chunk renews this deadline.
-    // Timeout stops admission and BLE; an uncancellable OS write keeps the
-    // owner fenced until it actually settles, never a second overlapping read.
+    // Only durable progress renews this deadline. A timed-out writer stays fenced until it settles.
     void persistenceProgress({bool startOnly = false}) {
       if (!ringDrainRecoveryEnabled || _isCancelled) return;
       if (startOnly && _persistenceTimer != null) return;
@@ -1469,7 +1469,7 @@ class RingStorageSyncImpl implements RingStorageSync {
       return ranges;
     }
 
-    // Flush exactly [chunkFrames] frames at a time; on DONE, flush whatever is left.
+    final overlap = Cv1AudioOverlap();
     Future<void> flushChunks({required bool finalFlush}) async {
       while (recordFrameCounts.isNotEmpty) {
         var framesToTake = 0;
@@ -1488,7 +1488,6 @@ class RingStorageSyncImpl implements RingStorageSync {
         }
         if (finalFlush && recordsToTake == 0 && bytesData.isEmpty) break;
 
-        final chunkSeqs = recordSeqs.sublist(0, recordsToTake);
         final chunk = bytesData.sublist(0, framesToTake);
         var chunkTimerStart = (recordTimestamps.isNotEmpty && useRecordTime(recordTimestamps.first))
             ? recordTimestamps.first
@@ -1504,9 +1503,7 @@ class RingStorageSyncImpl implements RingStorageSync {
           if (chunk.isEmpty && (!ringDrainRecoveryEnabled || ringId == null)) {
             throw StateError('Empty ring records require indexed markers');
           }
-          // Capture time is metadata, never admission to phone custody. If
-          // estimation fails, preserve every decoded byte with explicit unknown
-          // time (zero + clock-run), without manufacturing a calendar date.
+          // Preserve all bytes even when the capture clock is unknown.
           if (!deviceCaptureClockRepairOff &&
               chunkClockRun != null &&
               (!phoneCaptureClockPlausible(phoneNow) || !deviceCaptureTimePlausible(chunkTimerStart, phoneNow))) {
@@ -1515,6 +1512,13 @@ class RingStorageSyncImpl implements RingStorageSync {
           final localSync = _localSync;
           if (localSync == null) throw StateError('LocalWalSync unavailable; refusing release');
           try {
+            final part = await overlap.take(localSync, wal, chunkClockRun == null ? chunkTimerStart : 0, chunk,
+                recordFrameCounts.sublist(0, recordsToTake),
+                generation: admittedGeneration);
+            recordsToTake = part.records;
+            framesToTake = part.frames;
+            chunk.length = framesToTake;
+            final chunkSeqs = recordSeqs.sublist(0, recordsToTake);
             final indexedRing = ringDrainRecoveryEnabled ? ringId : null;
             if (indexedRing != null && chunkSeqs.last - chunkSeqs.first + 1 != chunkSeqs.length) {
               throw StateError('Ring chunk crosses an unproven sequence gap');
@@ -1545,6 +1549,7 @@ class RingStorageSyncImpl implements RingStorageSync {
                             ?.recordingForDrain(chunkSeqs.first, counts, SharedPreferencesUtil().uid),
                     phoneOnly: DrainedAudioCustody.phoneOnlyAtPersist(),
                     stampFileDigest: legacyRead != null,
+                    holdForUser: part.held,
                     nextCollisionSequence: () => _storageFileSeq++);
             if (ringDrainRecoveryEnabled && ringId != null) {
               readValidator = await _custody.createReadValidator();
@@ -1634,7 +1639,7 @@ class RingStorageSyncImpl implements RingStorageSync {
     Future<void> notifyQueue = Future.value();
     bool beginAborted = false;
 
-    Future<void> handleNotification(List<int> value) async {
+    Future<void> handleNotification(Uint8List value) async {
       // An idle timeout stops new admission, not the queue of bytes already
       // received from BLE. Those bytes may be waiting behind a durable flush.
       if (completer.isCompleted && !idleExpired) return;
@@ -1701,7 +1706,7 @@ class RingStorageSyncImpl implements RingStorageSync {
 
       // NOTIFY_DATA: append payload (skip the leading opcode byte) to the
       // reassembler. The firmware does NOT align chunks to record boundaries.
-      final payload = ended ? const <int>[] : value.sublist(1);
+      final payload = ended ? const <int>[] : Uint8List.sublistView(value, 1);
       if (payload.isEmpty && !ended) return;
       _updateSpeed(payload.length);
       final legacyRecords = legacyGuard?.drain(payload);
@@ -1752,7 +1757,7 @@ class RingStorageSyncImpl implements RingStorageSync {
         } else if (pass.custodyCapable && RingProtocol.hasUptimeFlag(record)) {
           pass.sawNonSkippedUptimeRecord = true;
         }
-        final audio = record.sublist(RingProtocol.timestampBytes);
+        final audio = Uint8List.sublistView(record, RingProtocol.timestampBytes);
         List<List<int>> frames;
         var old = legacyFramed == null;
         try {
@@ -1923,13 +1928,7 @@ class RingStorageSyncImpl implements RingStorageSync {
       // Flush full chunks as we go (data safety: even if BLE drops mid-stream,
       // already-flushed chunks land in LocalWalSync and reach the cloud).
       //
-      // Single in-flight flush at a time. flushChunks loops while bytesData
-      // has >= chunkFrames, so additional NOTIFY_DATA arriving during a flush
-      // are absorbed by the in-flight task's next iteration. Without this
-      // guard, two concurrent flush closures would both read chunkTimerStart
-      // before either updated it, producing overlapping timestamps in
-      // LocalWalSync. We hold the Future so the post-DONE final flush can
-      // await any flush still in flight before draining the tail.
+      // Serialize chunk timestamps and let DONE join the in-flight write before draining the tail.
       if (inFlightFlush == null && bytesData.length >= chunkFrames) {
         inFlightFlush = () async {
           try {
@@ -1954,7 +1953,7 @@ class RingStorageSyncImpl implements RingStorageSync {
           if (!completer.isCompleted) completer.complete(false);
           return;
         }
-        final snapshot = List<int>.of(value);
+        final snapshot = Uint8List.fromList(value);
         final opcode = snapshot.isEmpty ? null : snapshot.first;
         final begin = opcode == RingProtocol.notifyReadBegin ? RingProtocol.parseReadBeginNotification(snapshot) : null;
         if (ringDrainRecoveryEnabled && opcode == RingProtocol.notifyData && snapshot.length > 1) {

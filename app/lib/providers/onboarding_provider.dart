@@ -418,24 +418,35 @@ class OnboardingProvider extends BaseProvider with MessageNotifierMixin implemen
       Logger.debug('Connected to device: ${device.name}');
       _logConnectStep(device.id, 'link_ready');
       deviceId = device.id;
-      await SharedPreferencesUtil().btDeviceSet(device);
+      final provider = deviceProvider!;
+      final prefs = SharedPreferencesUtil();
+      final previous = provider.connectedDevice?.id ?? prefs.btDevice.id;
+      final switching = previous.isNotEmpty && previous != device.id;
+      final service = ServiceManager.instance().device;
+      final retirePrevious =
+          switching && !service.savedReconnect.owns(previous) && service.connectionFor(previous) != null;
+      if (switching) provider.armReadoptPairConstraint(previous);
+      await prefs.btDeviceSet(connection.device);
+      if (cancelled()) return _logConnectStep(device.id, 'cancelled');
+      if (prefs.btDevice.id != device.id) throw StateError('Pairing replaced');
       _syncSavedDevices();
       deviceName = device.name;
       deviceType = device.type;
-      var cDevice = await _getConnectedDevice(deviceId);
-      if (cancelled()) return _logConnectStep(device.id, 'cancelled');
-      if (cDevice != null) {
-        unawaited(deviceProvider!.setConnectedDevice(cDevice));
-        SharedPreferencesUtil().deviceName = cDevice.name;
-        deviceProvider!.setIsConnected(true);
+      // The saved reconnect owner retires its old link when preferences change.
+      // A freshly paired link can precede that owner starting.
+      if (retirePrevious) {
+        await service.disconnectDevice(previous, userInitiated: true);
+        if (cancelled()) return _logConnectStep(device.id, 'cancelled');
+        if (prefs.btDevice.id != device.id) throw StateError('Pairing replaced');
       }
-      await deviceProvider?.scanAndConnectToDevice();
-      if (cancelled()) return _logConnectStep(device.id, 'cancelled');
+      if (connection.status != DeviceConnectionState.connected) throw StateError('Device disconnected during setup');
+      unawaited(provider.setConnectedDevice(connection.device));
+      provider.setIsConnected(true);
+      provider.readoptServiceLink(device.id);
       _logConnectStep(device.id, 'provider_connected');
       finishFirstChargePreparation?.call();
       finishFirstChargePreparation = null;
-      var connectedDevice = deviceProvider!.connectedDevice;
-      batteryPercentage = deviceProvider!.batteryLevel;
+      batteryPercentage = provider.batteryLevel;
       isConnected = true;
       isClicked = false;
       connectingToDeviceId = null; // Reset the connecting device
@@ -456,9 +467,11 @@ class OnboardingProvider extends BaseProvider with MessageNotifierMixin implemen
       }
       if (cancelled()) return _logConnectStep(device.id, 'cancelled');
       _logConnectStep(device.id, 'settled');
-      SharedPreferencesUtil().btDevice = connectedDevice!;
+      final selected = provider.capabilityNormalizedDevice;
+      if (prefs.btDevice.id != device.id || deviceId != device.id) return _logConnectStep(device.id, 'superseded');
+      if (selected?.id != device.id || !provider.isConnected) throw StateError('Device disconnected during setup');
       _syncSavedDevices();
-      SharedPreferencesUtil().deviceName = connectedDevice.name;
+      prefs.deviceName = selected!.name;
 
       foundDevicesMap.clear();
       deviceList.clear();
@@ -474,7 +487,8 @@ class OnboardingProvider extends BaseProvider with MessageNotifierMixin implemen
       _logConnectStep(device.id, 'failed', error: e.runtimeType.toString());
       isClicked = false; // Allow clicks again after finishing the operation
       connectingToDeviceId = null; // Reset the connecting device
-      deviceProvider?.setIsConnected(false);
+      if (deviceId == device.id) isConnected = false;
+      if (deviceProvider?.connectedDevice?.id == device.id) deviceProvider?.setIsConnected(false);
       pairingFailureVersion++;
       pairingFailureReason =
           connectFailureReason(e, staleBond: ServiceManager.instance().device.staleBondRecoveryRequired);
@@ -551,20 +565,10 @@ class OnboardingProvider extends BaseProvider with MessageNotifierMixin implemen
     notifyListeners();
   }
 
-  // TODO: thinh, use connection directly
-  Future<BtDevice?> _getConnectedDevice(String deviceId) async {
-    if (deviceId.isEmpty) {
-      return null;
-    }
-    var connection = await ServiceManager.instance().device.ensureConnection(deviceId);
-    return connection?.device;
-  }
-
   Future<void> scanDevices({required VoidCallback onShowDialog, VoidCallback? onShowLocationDialog}) async {
     final epoch = ++_scanEpoch;
     _reportNativeScanBlocks = true;
-    if (SharedPreferencesUtil().btDevice.id.isEmpty) {
-      // it means the device has been unpaired
+    if (!isClicked && !isSettlingConnection && (isConnected || SharedPreferencesUtil().btDevice.id.isEmpty)) {
       deviceAlreadyUnpaired();
     }
     if (_isDisposed || epoch != _scanEpoch) return;

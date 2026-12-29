@@ -214,6 +214,7 @@ extension DeviceChunkPersistence on LocalWalSync {
     // Phone-only custody for audio the on-device runner transcribes. Both fields are stamped so
     // repairLegacyImportedCustody keeps the flag and no upload path ever selects the chunk.
     bool phoneOnly = false,
+    bool holdForUser = false,
     // Legacy windowed ring chunks carry no ring id but need a file digest so a
     // content receipt can be validated (legacy_ring_receipts.dart).
     bool stampFileDigest = false,
@@ -301,6 +302,7 @@ extension DeviceChunkPersistence on LocalWalSync {
           downloadFileBytes: downloadRingId != null ? data.length : null,
           fileSha256: downloadRingId != null || stampFileDigest ? payloadSha256 : null,
           clockRun: clockRun,
+          holdForUser: holdForUser,
           onDeviceOnly: phoneOnly,
           capturedOnDeviceOnly: phoneOnly ? true : null);
       if (beforeRegistration != null) await beforeRegistration(wal);
