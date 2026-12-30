@@ -301,10 +301,11 @@ String? _walLocationBatchKey(Wal wal) {
   return '${geolocation.time?.toUtc().toIso8601String()}|${geolocation.latitude}|${geolocation.longitude}';
 }
 
-/// The upload grouping key shared by every WAL of one recording: conversation,
-/// recording session, batch family and location — exactly the tuple
-/// [nextSyncUploadBatch] groups a batch by. The drain's per-recording share
-/// cap counts batches with this key.
+/// The drain's per-recording share cap groups uploads by conversation,
+/// recording session, batch family and location.
+/// [nextSyncUploadBatch] and [SyncUploadDrain.batch]
+/// also separate source devices, except for mobile batches where the device
+/// field is a unique file token.
 ///
 /// The drain asks for this key for every pending WAL on every batch turn, so
 /// it is memoized per WAL and recomputed whenever any input changed.
@@ -535,9 +536,14 @@ int _compareSyncPriority(
   return byStart != 0 ? byStart : aIndex.compareTo(bIndex);
 }
 
-typedef _BatchKey = (String, String?, String?, bool);
+typedef _BatchKey = (String?, String?, String?, bool);
 
-_BatchKey _batchKey(Wal wal) => (wal.device, wal.conversationId, wal.recordingSessionId, wal.recoveredMobileBatchHold);
+_BatchKey _batchKey(Wal wal) => (
+      isMobileStandardBatchWal(wal) ? null : wal.device,
+      wal.conversationId,
+      wal.recordingSessionId,
+      wal.recoveredMobileBatchHold,
+    );
 
 class _DrainRow {
   _DrainRow(this.wal, this.index, int now)
